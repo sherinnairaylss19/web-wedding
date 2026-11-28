@@ -2,62 +2,73 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StorePemesananRequest;
 use App\Models\{Klien, Layanan, Pemesanan};
+use App\Services\{AturanPemesananService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class PemesananController extends Controller
 {
-    /** UC-02: form pemesanan tanpa login. */
-    public function create(Request $request)
+    /** UC-02: form pemesanan. Rute ini di balik middleware 'pelanggan' (wajib login); tujuan ?layanan=ID dipulihkan setelah login. */
+    public function create(Request $request, AturanPemesananService $aturan)
     {
+        $pelanggan = $request->user('pelanggan');
+
         return view('client.pemesanan', [
+            // Data akun mengisi nama dan nomor WhatsApp di form (tetap bisa diubah).
+            'pelanggan' => $pelanggan,
+            // Satu akun = satu pemesanan aktif: tampilkan peringatan lebih awal, penolakan sebenarnya tetap di store().
+            'pesananAktif' => config('ikes.pemesanan.satu_pemesanan_aktif')
+                ? $pelanggan->pemesanan()->aktif()->latest('id')->first(['id', 'kode'])
+                : null,
             'layanan' => Layanan::aktif()->orderBy('kategori', 'desc')->orderBy('harga')->get(),
             'dipilih' => $request->integer('layanan') ?: null,
+            // Jendela tanggal acara (H-30..H-90, WIB) dan tanggal yang kuotanya sudah penuh, untuk membatasi pilihan tanggal di form.
+            'jendela' => $aturan->jendela(),
+            'tanggalPenuh' => $aturan->tanggalPenuhDalamJendela(),
         ]);
     }
 
-    public function store(Request $request)
+    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa)
     {
-        $d = $request->validate([
-            'nama' => 'required|string|min:3|max:100',
-            'no_hp' => ['required', 'regex:/^\+?[0-9\s\-]{9,16}$/'],
-            'alamat' => 'nullable|string|max:255',
-            'items' => 'required|array|min:1|max:10',
-            'items.*.layanan_id' => ['required', Rule::exists('layanan', 'id')->where('aktif', true)],
-            'items.*.jumlah' => 'required|integer|min:1|max:100000',
-            'tanggal_acara' => 'required|date|after_or_equal:today',
-            'lokasi_acara' => 'required|string|min:3|max:255',
-            'catatan' => 'nullable|string|max:1000',
-        ], [
-            'items.required' => 'Pilih minimal satu layanan.',
-            'items.max' => 'Maksimal 10 jenis layanan dalam satu pemesanan.',
-            'items.*.layanan_id.required' => 'Silakan pilih layanan pada setiap baris, atau hapus baris yang kosong.',
-            'items.*.layanan_id.exists' => 'Layanan yang dipilih sudah tidak tersedia.',
-            'items.*.jumlah.required' => 'Jumlah wajib diisi pada setiap layanan.',
-            'items.*.jumlah.min' => 'Jumlah minimal 1.',
-            'no_hp.regex' => 'Masukkan nomor WhatsApp yang valid.',
-            'tanggal_acara.after_or_equal' => 'Tanggal acara tidak boleh di masa lalu.',
-        ]);
+        // Format, jendela tanggal H-30..H-90, dan maksimal 2 layanan berbeda sudah divalidasi di StorePemesananRequest.
+        $d = $request->validated();
+        $pelangganId = auth('pelanggan')->id();
 
-        $p = DB::transaction(function () use ($d) {
+        $p = DB::transaction(function () use ($d, $aturan, $pelangganId) {
+            // Urutan penting: mutex lebih dulu (pemesanan diproses satu per satu), baru aturan yang bergantung pada data.
+            // Kuota dan "1 akun = 1 pemesanan aktif" dibaca dengan locking read, jadi dua pemesanan bersamaan tidak sama-sama lolos.
+            $aturan->kunci();
+            $aturan->pastikanBelumPunyaPemesananAktif($pelangganId);
+            $aturan->pastikanKuotaTersedia($d['tanggal_acara']);
+
+            // Titik peta (sudah tervalidasi berpasangan) dibulatkan ke 7 desimal, sesuai kolom decimal(10,7).
+            $titik = fn (string $k) => isset($d["{$k}_lat"], $d["{$k}_lng"])
+                ? [round((float) $d["{$k}_lat"], 7), round((float) $d["{$k}_lng"], 7)]
+                : [null, null];
+            [$alamatLat, $alamatLng] = $titik('alamat');
+            [$lokasiLat, $lokasiLng] = $titik('lokasi');
+
             // Klien dicocokkan lewat kolom no_hp_normal (0812-xxx = +62 812 xxx; unique dan terindeks): satu query, dan
             // nomor yang sama dengan format berbeda tidak menjadi dua klien. Klien yang dihapus lunak dipulihkan.
-            $klien = Klien::cariAtauBuat($d['no_hp'], $d['nama'], $d['alamat'] ?? null);
-            // Baris dengan layanan yang sama digabung. Paket Wedding selalu berjumlah 1 (ditegakkan di server),
-            // sedangkan Catering dijumlahkan per porsi/box.
+            $klien = Klien::cariAtauBuat($d['no_hp'], $d['nama'], $d['alamat'] ?? null, $alamatLat, $alamatLng);
+            // Baris dengan layanan yang sama digabung (custom request-nya ikut digabung per layanan). Paket Wedding
+            // selalu berjumlah 1 (ditegakkan di server), sedangkan Catering dijumlahkan per porsi/box.
             $layanan = Layanan::aktif()->whereIn('id', collect($d['items'])->pluck('layanan_id'))->get()->keyBy('id');
             $baris = collect($d['items'])->groupBy('layanan_id')->map(function ($rows, $id) use ($layanan) {
                 $l = $layanan->get((int) $id);
                 if (! $l) {
                     throw ValidationException::withMessages(['items' => 'Salah satu layanan yang dipilih sudah tidak tersedia.']);
                 }
-                return ['layanan' => $l, 'jumlah' => $l->kategori === 'Wedding' ? 1 : min(100000, (int) $rows->sum('jumlah'))];
+                $permintaan = $rows->pluck('custom_request')->map(fn ($r) => trim((string) $r))->filter()->unique()->implode("\n");
+                return [
+                    'layanan' => $l,
+                    'jumlah' => $l->kategori === 'Wedding' ? 1 : min(100000, (int) $rows->sum('jumlah')),
+                    'custom_request' => $permintaan !== '' ? $permintaan : null,
+                ];
             });
             $subtotal = (int) $baris->sum(fn ($b) => $b['layanan']->harga * $b['jumlah']);
             // Kode diambil dari penghitung per tahun (kunci baris di DB), bukan dari count(): aman untuk pemesanan
@@ -65,21 +76,26 @@ class PemesananController extends Controller
             $p = Pemesanan::create([
                 'kode' => Pemesanan::buatKode(),
                 'klien_id' => $klien->id,
+                'pelanggan_id' => $pelangganId,
                 'tanggal_acara' => $d['tanggal_acara'],
                 'lokasi_acara' => $d['lokasi_acara'],
-                'catatan' => $d['catatan'] ?? null,
+                'lokasi_lat' => $lokasiLat,
+                'lokasi_lng' => $lokasiLng,
+                'lokasi_detail' => $d['lokasi_detail'] ?? null,
+                'metode_bayar_pilihan' => $d['metode_bayar_pilihan'] ?? null,
                 'total_biaya' => $subtotal,
             ]);
             foreach ($baris as $b) {
                 $p->detail()->create([
                     'layanan_id' => $b['layanan']->id, 'jumlah' => $b['jumlah'],
                     'harga_satuan' => $b['layanan']->harga, 'subtotal' => $b['layanan']->harga * $b['jumlah'],
+                    'custom_request' => $b['custom_request'],
                 ]);
             }
             return $p;
         });
 
-        $this->notifikasiOwner($p);
+        $this->notifikasiOwner($p, $wa);
 
         // URL bertanda tangan: ringkasan (berisi data pribadi) tidak bisa dibuka dengan menebak kode.
         // Flash 'baru' membuat halaman ringkasan langsung membuka WhatsApp owner (hanya sekali).
@@ -88,70 +104,74 @@ class PemesananController extends Controller
 
     /**
      * Kirim notifikasi WA otomatis ke owner lewat Fonnte (opsional).
-     * Aktif hanya bila FONNTE_TOKEN diisi; kegagalan tidak boleh menggagalkan pemesanan.
+     * Aktif hanya bila FONNTE_TOKEN diisi; kegagalan tidak boleh menggagalkan pemesanan (WhatsAppService::kirim tidak melempar).
      */
-    private function notifikasiOwner(Pemesanan $p): void
+    private function notifikasiOwner(Pemesanan $p, WhatsAppService $wa): void
     {
-        $token = config('ikes.fonnte_token');
-        if (! $token) {
+        if (! $wa->gatewayTersedia()) {
             return;
         }
 
-        try {
-            $p->loadMissing('klien', 'detail.layanan');
-            $layanan = $p->detail->map(fn ($d) => $d->layanan->nama . ' x' . $d->jumlah)->implode(', ');
-            $pesan = "*Pemesanan Baru - Ike's Gallery*\n\n"
-                . "Kode: {$p->kode}\nNama: {$p->klien->nama}\nWA: {$p->klien->no_hp}\n"
-                . "Layanan: {$layanan}\nTanggal Acara: " . tgl_long($p->tanggal_acara) . "\n"
-                . "Lokasi: {$p->lokasi_acara}\nEstimasi: " . rupiah($p->total_biaya) . "\n"
-                . 'Catatan: ' . ($p->catatan ?: '-');
+        $p->loadMissing('klien', 'detail.layanan');
+        $pesan = "*Pemesanan Baru - Ike's Gallery*\n\n"
+            . "Kode: {$p->kode}\nNama: {$p->klien->nama}\nWA: {$p->klien->no_hp}\n"
+            . "Layanan:\n" . $p->daftarLayananTeks() . "\nTanggal Acara: " . tgl_long($p->tanggal_acara) . "\n"
+            . "Lokasi: {$p->lokasi_acara}\n"
+            . ($p->lokasi_detail ? "Patokan: {$p->lokasi_detail}\n" : '')
+            . ($p->petaUrl() ? "Peta Lokasi: {$p->petaUrl()}\n" : '')
+            . ($p->klien->petaUrl() ? "Peta Alamat Klien: {$p->klien->petaUrl()}\n" : '')
+            . ($p->metode_bayar_pilihan ? "Metode Bayar: {$p->metode_bayar_pilihan}\n" : '')
+            . 'Estimasi: ' . rupiah($p->total_biaya);
 
-            Http::timeout(5)
-                ->withHeaders(['Authorization' => $token])
-                ->asForm()
-                ->post('https://api.fonnte.com/send', [
-                    'target' => config('ikes.wa_number'),
-                    'message' => $pesan,
-                    'countryCode' => '62',
-                ]);
-        } catch (\Throwable $e) {
-            Log::warning('Notifikasi WA owner gagal: ' . $e->getMessage());
-        }
+        $wa->kirim(config('ikes.wa_number'), $pesan);
     }
 
-    /** Form "Cek Pesanan": klien melacak status memakai kode pemesanan + nomor WhatsApp yang didaftarkan. */
-    public function cek()
+    /**
+     * Cek Pesanan (area pelanggan, wajib login): daftar pesanan MILIK AKUN ini dan kolom cari kode.
+     * Hanya pesanan dengan pelanggan_id = akun yang login yang pernah ditampilkan; pesanan akun lain dan pesanan lama
+     * tanpa akun (pelanggan_id kosong) tidak ikut.
+     */
+    public function cek(Request $request)
     {
-        return view('client.cek');
+        return view('client.cek', [
+            'pesanan' => $request->user('pelanggan')->pemesanan()->with('detail.layanan')->orderByDesc('id')->get(),
+        ]);
     }
 
     public function cekProses(Request $request)
     {
-        $d = $request->validate([
-            'kode' => 'required|string|max:30',
-            'no_hp' => ['required', 'regex:/^\+?[0-9\s\-]{9,16}$/'],
-        ], ['no_hp.regex' => 'Masukkan nomor WhatsApp yang valid.']);
+        $d = $request->validate(['kode' => 'required|string|max:30']);
 
-        $p = Pemesanan::with('klien')->where('kode', strtoupper(trim($d['kode'])))->first();
-
-        // Satu pesan generik untuk kode salah maupun nomor salah, agar kode pesanan tidak bisa ditebak lewat form ini.
-        if (! $p || normalisasi_hp($p->klien->no_hp) !== normalisasi_hp($d['no_hp'])) {
-            return back()->withInput($request->only('kode', 'no_hp'))
-                ->withErrors(['kode' => 'Kode pemesanan atau nomor WhatsApp tidak cocok. Periksa kembali data Anda.']);
+        // Pencarian lewat relasi akun: kode yang tidak ada, milik akun lain, atau pesanan lama tanpa akun semuanya
+        // tidak ditemukan dan mendapat satu pesan yang sama, sehingga keberadaan kode orang lain tidak bisa ditebak.
+        $p = $request->user('pelanggan')->pemesanan()->where('kode', strtoupper(trim($d['kode'])))->first();
+        if (! $p) {
+            return back()->withInput()->withErrors(['kode' => 'Kode pemesanan tidak ditemukan di akun Anda. Periksa kembali kodenya.']);
         }
 
-        // Tautan bertanda tangan berlaku 30 menit: cukup untuk melihat status, tidak bisa dibagikan permanen.
-        return redirect(URL::temporarySignedRoute('pemesanan.status', now()->addMinutes(30), ['pemesanan' => $p->kode]));
+        return redirect()->route('pemesanan.status', $p);
     }
 
-    public function status(Pemesanan $pemesanan)
+    /**
+     * Status dan rincian satu pesanan. Hanya pemilik (pelanggan_id cocok). Pesanan akun lain, pesanan lama tanpa akun, dan
+     * kode yang tidak ada semuanya mendapat 403 yang sama, jadi akun yang login tidak bisa menebak kode milik orang lain
+     * lewat perbedaan 403/404. Halaman ini hanya MENAMPILKAN data; perubahan pesanan dikonsultasikan lewat WhatsApp.
+     * Parameter berupa kode mentah (bukan route model binding) agar middleware login selalu berjalan lebih dulu.
+     */
+    public function status(Request $request, string $pemesanan)
     {
-        return view('client.status', ['p' => $pemesanan->load('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian')]);
+        $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian')
+            ->where('kode', strtoupper(trim($pemesanan)))->first();
+        abort_unless($p && $p->milikPelanggan($request->user('pelanggan')->id), 403);
+
+        return view('client.status', ['p' => $p]);
     }
 
-    /** UC-03: ringkasan + tombol konsultasi WhatsApp. */
+    /** UC-03: ringkasan + tombol konsultasi WhatsApp. Hanya untuk pemilik pesanan (akun yang membuatnya). */
     public function ringkasan(Pemesanan $pemesanan)
     {
+        abort_unless($pemesanan->milikPelanggan(auth('pelanggan')->id()), 403);
+
         return view('client.ringkasan', ['p' => $pemesanan->load('klien', 'detail.layanan')]);
     }
 }

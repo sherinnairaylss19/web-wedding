@@ -3,6 +3,9 @@
 @section('content')
 @php
     $k = $p->klien; $sisa = $p->sisa(); $bayar = $p->terbayar();
+    // Baris pendukung lokasi di bawah alamat: patokan dan tautan peta (koordinat dari form pemesanan).
+    $patokan = fn (?string $t) => $t ? '<span class="block text-xs font-normal text-charcoal/60">' . e($t) . '</span>' : '';
+    $tautPeta = fn (?string $u) => $u ? '<a href="' . e($u) . '" target="_blank" rel="noopener" class="block text-xs font-normal text-burgundy underline">Lihat di peta</a>' : '';
     $info = fn($a, $b) => '<div><dt class="text-xs text-charcoal/50 uppercase tracking-wider">' . $a . '</dt><dd class="font-medium mt-0.5">' . $b . '</dd></div>';
 @endphp
 <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -22,14 +25,15 @@
 <div class="lg:col-span-2 space-y-6">
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Informasi Klien &amp; Acara</h2></div>
         <dl class="p-6 grid sm:grid-cols-2 gap-5 text-sm">
-            {!! $info('Nama', e($k->nama)) !!}{!! $info('Kontak', e($k->no_hp)) !!}{!! $info('Alamat', e($k->alamat ?: '-')) !!}
-            {!! $info('Tanggal Acara', e(tgl_long($p->tanggal_acara))) !!}{!! $info('Lokasi Acara', e($p->lokasi_acara)) !!}{!! $info('Dipesan Pada', e(tgl($p->created_at))) !!}
-            <div class="sm:col-span-2">{!! $info('Catatan', e($p->catatan ?: '-')) !!}</div>
+            {!! $info('Nama', e($k->nama)) !!}{!! $info('Kontak', e($k->no_hp)) !!}{!! $info('Alamat', e($k->alamat ?: '-') . $tautPeta($k->petaUrl())) !!}
+            {!! $info('Tanggal Acara', e(tgl_long($p->tanggal_acara))) !!}{!! $info('Lokasi Acara', e($p->lokasi_acara) . $patokan($p->lokasi_detail) . $tautPeta($p->petaUrl())) !!}{!! $info('Dipesan Pada', e(tgl($p->created_at))) !!}
+            {{-- Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan (di Rincian Layanan). --}}
+            @if ($p->catatan)<div class="sm:col-span-2">{!! $info('Catatan (pesanan lama)', e($p->catatan)) !!}</div>@endif
         </dl></div>
 
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Rincian Layanan</h2></div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan</th><th class="text-right">Subtotal</th></tr></thead><tbody>
-            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan->nama }}</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
+            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
             @if ($p->diskon > 0)<tr><td colspan="3" class="text-right text-charcoal/60">Diskon</td><td class="text-right text-red-700">− {{ rupiah($p->diskon) }}</td></tr>@endif
             <tr><td colspan="3" class="text-right font-semibold text-burgundy">Total</td><td class="text-right font-semibold text-burgundy">{{ rupiah($p->total_biaya) }}</td></tr>
         </tbody></table></div></div>
@@ -209,10 +213,10 @@
     <form method="POST" action="{{ route('admin.pemesanan.rincian', $p) }}" class="space-y-5">@csrf @method('PUT')
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan (Rp)</th><th>Hapus</th></tr></thead><tbody>
             @foreach ($p->detail as $d)
-            <tr><td>{{ $d->layanan->nama }}</td>
+            <tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5 max-w-[14rem]"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif</td>
                 <td><input type="number" min="1" name="item[{{ $d->id }}][jumlah]" value="{{ old('item.' . $d->id . '.jumlah', $d->jumlah) }}" class="inp w-24"></td>
                 <td><input type="number" min="0" name="item[{{ $d->id }}][harga_satuan]" value="{{ old('item.' . $d->id . '.harga_satuan', $d->harga_satuan) }}" class="inp w-36"></td>
-                <td><input type="checkbox" name="item[{{ $d->id }}][hapus]" value="1" aria-label="Hapus {{ $d->layanan->nama }}" @checked(old('item.' . $d->id . '.hapus'))></td></tr>
+                <td><input type="checkbox" name="item[{{ $d->id }}][hapus]" value="1" aria-label="Hapus {{ $d->layanan?->nama ?? 'layanan' }}" @checked(old('item.' . $d->id . '.hapus'))></td></tr>
             @endforeach
         </tbody></table></div>
         <div class="rounded-xl bg-ivory border border-gold/30 p-4 space-y-3">

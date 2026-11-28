@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\Admin;
-use App\Models\Pelanggan;
 
 return [
 
@@ -45,8 +44,8 @@ return [
         ],
 
         'pelanggan' => [
-        'driver' => 'session',
-        'provider' => 'pelanggans',
+            'driver' => 'session',
+            'provider' => 'pelanggans',
         ],
     ],
 
@@ -72,9 +71,11 @@ return [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', Admin::class),
         ],
+        // Akun pelanggan (guard 'pelanggan'). Model ditulis eksplisit, tidak lewat env('AUTH_MODEL'): variabel itu hanya
+        // untuk provider admin ('users'), jadi tidak boleh ikut mengubah model akun pelanggan.
         'pelanggans' => [
             'driver' => 'eloquent',
-            'model' => env('AUTH_MODEL', Pelanggan::class),
+            'model' => App\Models\Pelanggan::class,
         ],
 
         // 'users' => [

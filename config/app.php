@@ -59,13 +59,15 @@ return [
     | Application Timezone
     |--------------------------------------------------------------------------
     |
-    | Here you may specify the default timezone for your application, which
-    | will be used by the PHP date and date-time functions. The timezone
-    | is set to "UTC" by default as it is suitable for most use cases.
+    | Zona waktu bawaan aplikasi, dipakai oleh fungsi tanggal dan waktu PHP.
+    | Ike's Gallery beroperasi di Indonesia, jadi defaultnya "Asia/Jakarta"
+    | (WIB). Ubah lewat APP_TIMEZONE di .env bila perlu. Aturan jendela
+    | tanggal pemesanan (H-30 s.d. H-90) selalu dihitung dalam WIB, apa pun
+    | nilai zona waktu di sini.
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'),
 
     /*
     |--------------------------------------------------------------------------

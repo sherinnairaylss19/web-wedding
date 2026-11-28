@@ -9,10 +9,10 @@
         <p class="text-gold tracking-[0.4em] text-xs sm:text-sm uppercase mb-5">Ike's Gallery · Wedding &amp; Catering</p>
         <h1 class="font-serif text-4xl sm:text-6xl font-semibold leading-tight">PILIHAN SEMPURNA ANDA:<span class="block font-display italic text-gold text-6xl sm:text-8xl mt-2">Paket</span></h1>
         <div class="gold-line mx-auto my-7"></div>
-        <p class="max-w-2xl mx-auto text-white/80 font-light leading-relaxed">Wujudkan hari bahagia dengan rias, dekorasi, dan hidangan terbaik. Pilih paket yang sesuai, lalu konsultasikan langsung dengan kami tanpa perlu mendaftar.</p>
+        <p class="max-w-2xl mx-auto text-white/80 font-light leading-relaxed">Wujudkan hari bahagia dengan rias, dekorasi, dan hidangan terbaik. Pilih paket yang sesuai, lalu masuk atau daftar akun untuk memesan dan berkonsultasi langsung dengan kami.</p>
         <div class="mt-9 flex flex-col sm:flex-row gap-3 justify-center">
             <a href="{{ route('katalog') }}" class="bg-gold hover:bg-gold-dark text-burgundy-dark font-semibold px-8 py-3.5 rounded-full transition shadow-lg">Lihat Katalog</a>
-            <a href="{{ route('pemesanan.create') }}" class="border border-gold/70 text-white hover:bg-white/10 px-8 py-3.5 rounded-full transition">Konsultasi WhatsApp</a>
+            <a href="{{ route('pemesanan.create') }}" class="border border-gold/70 text-white hover:bg-white/10 px-8 py-3.5 rounded-full transition">Pesan Sekarang</a>
         </div>
     </div>
 </section>

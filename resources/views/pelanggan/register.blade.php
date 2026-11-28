@@ -5,7 +5,7 @@
     <div class="card p-6 sm:p-8">
         <div class="text-center mb-6">
             <h1 class="font-serif text-2xl text-burgundy">Buat Akun</h1>
-            <p class="text-xs text-charcoal/60 mt-1">Daftar untuk dapat mengirim testimoni.</p>
+            <p class="text-xs text-charcoal/60 mt-1">Daftar untuk memesan layanan, memantau pesanan, dan mengirim testimoni.</p>
         </div>
 
         <form method="POST" action="{{ route('pelanggan.register.submit') }}" class="space-y-4">
@@ -19,6 +19,12 @@
                 <label class="lbl" for="email">Email</label>
                 <input id="email" type="email" name="email" value="{{ old('email') }}" required class="inp">
                 @error('email')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
+            </div>
+            <div>
+                <label class="lbl" for="no_hp">Nomor WhatsApp</label>
+                <input id="no_hp" type="tel" name="no_hp" value="{{ old('no_hp') }}" required class="inp" placeholder="08xx-xxxx-xxxx" autocomplete="tel">
+                @error('no_hp')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
+                <p class="text-[11px] text-charcoal/50 mt-1">Dipakai tim kami untuk menghubungi Anda. Format 08…, +62…, atau 62… sama-sama diterima.</p>
             </div>
             <div>
                 <label class="lbl" for="password">Password</label>

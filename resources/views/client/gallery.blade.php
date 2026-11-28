@@ -9,10 +9,10 @@
     @if ($foto->isEmpty())
         <div class="text-center max-w-xl mx-auto py-10">
             <p class="font-serif text-2xl text-burgundy mb-3">Galeri sedang kami siapkan</p>
-            <p class="text-charcoal/70 leading-relaxed mb-7">Dokumentasi hasil karya kami akan segera hadir di sini. Sementara itu, lihat paket yang tersedia atau konsultasikan kebutuhan acara Anda langsung dengan kami.</p>
+            <p class="text-charcoal/70 leading-relaxed mb-7">Dokumentasi hasil karya kami akan segera hadir di sini. Sementara itu, lihat paket yang tersedia atau pesan langsung untuk berkonsultasi tentang kebutuhan acara Anda.</p>
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
                 <a href="{{ route('katalog') }}" class="btn btn-p">Lihat Katalog</a>
-                <a href="{{ route('pemesanan.create') }}" class="btn btn-o">Konsultasi Sekarang</a>
+                <a href="{{ route('pemesanan.create') }}" class="btn btn-o">Pesan Sekarang</a>
             </div>
         </div>
     @else

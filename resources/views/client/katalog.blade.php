@@ -2,7 +2,7 @@
 @section('title', "Katalog Layanan – Ike's Gallery")
 @section('eyebrow', 'Katalog Layanan')
 @section('judul', 'Paket Pilihan Kami')
-@section('sub', 'Pilih paket wedding atau catering yang sesuai, lalu pesan langsung tanpa perlu mendaftar.')
+@section('sub', 'Pilih paket wedding atau catering yang sesuai, lalu klik Pesan. Anda akan diminta masuk atau mendaftar akun, kemudian langsung kembali ke paket yang dipilih.')
 @section('content')
 <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
     <div class="flex flex-col md:flex-row gap-4 md:items-center md:justify-between mb-10">

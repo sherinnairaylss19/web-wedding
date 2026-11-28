@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Admin, Klien, Layanan};
+use App\Models\{Admin, Klien, Layanan, Pelanggan};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -12,13 +12,21 @@ class KlienNomorHpTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $akun = 0;
+
+    /** Pemesanan wajib login pelanggan, dan satu akun hanya boleh punya satu pemesanan aktif: tiap pemesanan memakai akun baru. */
     private function pesan(string $noHp, string $nama = 'Pemesan Uji')
     {
+        $this->akun++;
+        $pel = Pelanggan::create([
+            'nama' => 'Pelanggan Uji', 'email' => "uji{$this->akun}@ikes.test", 'no_hp' => '0812-3456-7890', 'password' => bcrypt('rahasia123'),
+        ]);
         $l = Layanan::first() ?? Layanan::create(['nama' => 'Paket Uji', 'kategori' => 'Catering', 'deskripsi' => 'x', 'harga' => 50_000]);
 
-        return $this->post(route('pemesanan.store'), [
+        return $this->actingAs($pel, 'pelanggan')->post(route('pemesanan.store'), [
             'nama' => $nama, 'no_hp' => $noHp, 'items' => [['layanan_id' => $l->id, 'jumlah' => 10]],
-            'tanggal_acara' => now()->addMonth()->toDateString(), 'lokasi_acara' => 'Gedung Uji',
+            // Di dalam jendela H-30..H-90 (WIB). Tiga pemesanan pada tanggal yang sama masih di bawah/pas kuota 3 per tanggal.
+            'tanggal_acara' => now('Asia/Jakarta')->addDays(45)->toDateString(), 'lokasi_acara' => 'Gedung Uji',
         ]);
     }
 

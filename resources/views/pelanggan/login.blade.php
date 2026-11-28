@@ -5,7 +5,7 @@
     <div class="card p-6 sm:p-8">
         <div class="text-center mb-6">
             <h1 class="font-serif text-2xl text-burgundy">Login</h1>
-            <p class="text-xs text-charcoal/60 mt-1">Masuk untuk mengirim testimoni.</p>
+            <p class="text-xs text-charcoal/60 mt-1">Masuk untuk memesan layanan, memantau pesanan, dan mengirim testimoni.</p>
         </div>
 
         @if (session('info'))

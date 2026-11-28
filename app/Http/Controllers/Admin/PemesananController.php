@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Invoice, Layanan, Pembayaran, Pemesanan, RiwayatPembayaran};
+use App\Services\AturanPemesananService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -332,14 +333,20 @@ class PemesananController extends Controller
     }
 
     /** UC-11: ubah tanggal acara dan simpan riwayatnya. */
-    public function reschedule(Request $request, Pemesanan $pemesanan)
+    public function reschedule(Request $request, Pemesanan $pemesanan, AturanPemesananService $aturan)
     {
         $d = $request->validate([
             'tanggal_baru' => ['required', 'date', 'after_or_equal:today', Rule::notIn([$pemesanan->tanggal_acara->toDateString()])],
             'alasan' => 'required|string|max:255',
         ], ['tanggal_baru.not_in' => 'Tanggal baru harus berbeda dari tanggal saat ini.']);
 
-        DB::transaction(function () use ($pemesanan, $d, $request) {
+        DB::transaction(function () use ($pemesanan, $d, $request, $aturan) {
+            // Kuota maksimal per tanggal juga berlaku saat admin memindahkan jadwal (pesanan sendiri tidak dihitung).
+            // Jendela H-30..H-90 sengaja tidak dipaksakan ke admin: reschedule adalah keputusan operasional admin.
+            if ($pemesanan->status_pemesanan !== 'Dibatalkan') {
+                $aturan->kunci();
+                $aturan->pastikanKuotaTersedia($d['tanggal_baru'], $pemesanan->id, 'tanggal_baru');
+            }
             $pemesanan->reschedule()->create([
                 'admin_id' => $request->user()->id, 'tanggal_lama' => $pemesanan->tanggal_acara,
                 'tanggal_baru' => $d['tanggal_baru'], 'alasan' => $d['alasan'],

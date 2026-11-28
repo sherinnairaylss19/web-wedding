@@ -12,9 +12,12 @@ class Pemesanan extends Model
 
     protected $table = 'pemesanan';
     protected $guarded = [];
-    protected $casts = ['tanggal_acara' => 'date'];
+    protected $casts = ['tanggal_acara' => 'date', 'lokasi_lat' => 'decimal:7', 'lokasi_lng' => 'decimal:7'];
 
     public function getRouteKeyName(): string { return 'kode'; }
+
+    /** Tautan peta untuk titik lokasi acara, atau null bila klien tidak menandai titik. */
+    public function petaUrl(): ?string { return peta_url($this->lokasi_lat, $this->lokasi_lng); }
 
     /**
      * Kode pemesanan berikutnya (IKG-TAHUN-NNN) yang dijamin tidak kembar, juga untuk pemesanan bersamaan dan
@@ -47,6 +50,35 @@ class Pemesanan extends Model
     /** Invoice terbaru (revisi tertinggi). */
     public function invoice()    { return $this->hasOne(Invoice::class)->latestOfMany('revisi'); }
     public function testimoni()  { return $this->hasOne(Testimoni::class); }
+    /** Akun pelanggan yang memesan (NULL untuk pesanan lama / tamu). */
+    public function pelanggan()  { return $this->belongsTo(Pelanggan::class); }
+    /** Bukti transfer dari klien yang menunggu / sudah diverifikasi admin. */
+    public function konfirmasiPembayaran() { return $this->hasMany(KonfirmasiPembayaran::class)->latest(); }
+
+    /** Status pesanan yang masih berjalan (dipakai aturan 1 akun = 1 pemesanan aktif). */
+    public const STATUS_AKTIF = ['Menunggu Konfirmasi', 'Dikonfirmasi'];
+
+    public function scopeAktif($q) { return $q->whereIn('status_pemesanan', self::STATUS_AKTIF); }
+
+    /** Pesanan pada tanggal acara tertentu (kolom bertipe date, jadi dibandingkan dengan whereDate). */
+    public function scopePadaTanggal($q, $tgl) { return $q->whereDate('tanggal_acara', \Illuminate\Support\Carbon::parse($tgl)->toDateString()); }
+
+    /** Pesanan yang menempati kuota tanggal: semua kecuali Dibatalkan (pesanan batal membebaskan slot). */
+    public function scopeMenempatiKuota($q) { return $q->where('status_pemesanan', '!=', 'Dibatalkan'); }
+
+    /**
+     * Daftar layanan beserta custom request-nya, satu layanan per baris, untuk pesan WhatsApp:
+     *   - Wedding Lengkap x1
+     *     Request: warna dekor emas
+     */
+    public function daftarLayananTeks(): string
+    {
+        $this->loadMissing('detail.layanan');
+        return $this->detail->map(function ($d) {
+            $baris = '- ' . ($d->layanan?->nama ?? 'Layanan dihapus') . ' x' . $d->jumlah;
+            return $d->custom_request ? $baris . "\n  Request: " . $d->custom_request : $baris;
+        })->implode("\n");
+    }
 
     public function terbayar(): int { return (int) $this->pembayaran()->sum('nominal'); }
     public function sisa(): int     { return max(0, $this->total_biaya - $this->terbayar()); }
@@ -118,15 +150,70 @@ class Pemesanan extends Model
         $this->save();
     }
 
+    /** Jenis perubahan yang bisa dikonsultasikan lewat WhatsApp (kunci -> label tombol dan teks pesan). */
+    public const JENIS_PERUBAHAN = [
+        'paket' => 'Ubah paket / layanan',
+        'tanggal' => 'Ubah tanggal acara',
+        'lokasi' => 'Ubah lokasi acara',
+        'rincian' => 'Ubah rincian (jumlah / custom request)',
+    ];
+
+    /** Pesanan yang masih berjalan (belum Selesai / Dibatalkan): hanya ini yang relevan untuk konsultasi perubahan. */
+    public function masihBerjalan(): bool { return in_array($this->status_pemesanan, self::STATUS_AKTIF, true); }
+
+    /**
+     * Tautan WhatsApp untuk KONSULTASI PERUBAHAN pesanan (paket, jadwal, lokasi, atau rincian). Pelanggan tidak mengubah
+     * data transaksi sendiri; permintaan dibicarakan dengan owner, dan pesannya sudah memuat kode pesanan, nama pemesan,
+     * dan tanggal acara agar owner langsung menemukan pesanan yang dimaksud.
+     */
+    public function waUbahUrl(?string $jenis = null): string
+    {
+        $this->loadMissing('klien');
+        // Jenis di luar daftar diabaikan (pesan umum), jadi nilai dari URL/pengguna tidak pernah masuk ke teks pesan.
+        $label = self::JENIS_PERUBAHAN[$jenis] ?? null;
+
+        $msg = "Halo Ike's Gallery 👋\nSaya ingin berkonsultasi untuk mengubah pesanan saya "
+            . ($label ? "({$label})." : '(paket, jadwal, lokasi, atau rincian).') . "\n\n"
+            . "*Kode Pesanan*: {$this->kode}\n*Nama Pemesan*: {$this->klien->nama}\n"
+            . '*Tanggal Acara*: ' . tgl_long($this->tanggal_acara)
+            . "\n\n*Perubahan yang saya inginkan*:\n- " . ($label ? "{$label}: " : '') . "\n\nMohon bantuannya. Terima kasih 🙏";
+
+        return app(\App\Services\WhatsAppService::class)->urlChatOwner($msg);
+    }
+
+    /** Tautan WhatsApp untuk pertanyaan umum tentang pesanan ini (tanpa maksud mengubah apa pun). */
+    public function waTanyaUrl(): string
+    {
+        $this->loadMissing('klien');
+        $msg = "Halo Ike's Gallery 👋\nSaya ingin menanyakan pesanan saya.\n\n"
+            . "*Kode Pesanan*: {$this->kode}\n*Nama Pemesan*: {$this->klien->nama}\n"
+            . '*Tanggal Acara*: ' . tgl_long($this->tanggal_acara) . "\n\nTerima kasih 🙏";
+
+        return app(\App\Services\WhatsAppService::class)->urlChatOwner($msg);
+    }
+
+    /**
+     * Apakah pesanan ini dibuat oleh akun pelanggan tersebut? Pesanan lama tanpa akun (pelanggan_id kosong) tidak pernah
+     * dimiliki siapa pun, dan akun tanpa id (belum login) tidak memiliki apa pun.
+     */
+    public function milikPelanggan(int|string|null $pelangganId): bool
+    {
+        return $pelangganId !== null && $this->pelanggan_id !== null && (int) $this->pelanggan_id === (int) $pelangganId;
+    }
+
     /** Tautan click-to-chat WhatsApp owner dengan ringkasan pemesanan (UC-03). */
     public function waUrl(): string
     {
         $this->loadMissing('klien', 'detail.layanan');
-        $layanan = $this->detail->map(fn($d) => $d->layanan->nama . ' x' . $d->jumlah)->implode(', ');
+        $layanan = $this->daftarLayananTeks();
         $msg = "Halo Ike's Gallery 👋\nSaya sudah mengisi form pemesanan dan ingin berkonsultasi.\n\n"
-            . "*Kode Pemesanan*: {$this->kode}\n*Nama*: {$this->klien->nama}\n*Layanan*: {$layanan}\n"
+            . "*Kode Pemesanan*: {$this->kode}\n*Nama*: {$this->klien->nama}\n*Layanan*:\n{$layanan}\n"
             . '*Tanggal Acara*: ' . tgl_long($this->tanggal_acara) . "\n*Lokasi*: {$this->lokasi_acara}\n"
-            . '*Estimasi Biaya*: ' . rupiah($this->total_biaya) . "\n*Catatan*: " . ($this->catatan ?: '-')
+            . ($this->lokasi_detail ? "*Patokan*: {$this->lokasi_detail}\n" : '')
+            . ($this->petaUrl() ? "*Titik Peta*: {$this->petaUrl()}\n" : '')
+            . '*Estimasi Biaya*: ' . rupiah($this->total_biaya)
+            // Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan (di daftar layanan).
+            . ($this->catatan ? "\n*Catatan*: {$this->catatan}" : '')
             . "\n\nMohon informasinya. Terima kasih 🙏";
         return 'https://wa.me/' . config('ikes.wa_number') . '?text=' . rawurlencode($msg);
     }

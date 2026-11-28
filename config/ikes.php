@@ -14,4 +14,52 @@ return [
     // Pelunasan paling lambat N hari sebelum tanggal acara; setelah itu pesanan ditandai jatuh tempo.
     'pelunasan_hari' => (int) env('IKES_PELUNASAN_HARI', 7),
     'address'   => env('IKES_ADDRESS', "Alamat Ike's Gallery (isi di .env)"),
+
+    // Pusat peta awal pada form pemesanan (dipakai bila klien belum memilih titik). Sesuaikan dengan wilayah layanan
+    // lewat .env: IKES_MAP_LAT, IKES_MAP_LNG, IKES_MAP_ZOOM.
+    'map' => [
+        'lat' => (float) env('IKES_MAP_LAT', -6.2088),
+        'lng' => (float) env('IKES_MAP_LNG', 106.8456),
+        'zoom' => (int) env('IKES_MAP_ZOOM', 12),
+    ],
+
+    // Pencarian alamat untuk peta di form pemesanan (Nominatim / OpenStreetMap). Dipanggil dari SERVER, bukan dari browser,
+    // agar mematuhi kebijakan pemakaian Nominatim: maksimal 1 permintaan per detik untuk seluruh aplikasi, User-Agent yang
+    // mengidentifikasi aplikasi, hasil di-cache, dan tanpa autocomplete. Untuk trafik tinggi, arahkan IKES_GEOCODER_URL ke
+    // instance sendiri atau penyedia yang kompatibel dengan Nominatim. aktif=false mematikan pencarian; peta dan input
+    // manual tetap berfungsi.
+    'geocoder' => [
+        'aktif' => (bool) env('IKES_GEOCODER_AKTIF', true),
+        'url' => rtrim((string) env('IKES_GEOCODER_URL', 'https://nominatim.openstreetmap.org'), '/'),
+        'user_agent' => env('IKES_GEOCODER_UA', 'IkesGalleryWeb/1.0 (' . env('IKES_EMAIL', 'ikesunaniwedding@gmail.com') . ')'),
+        'timeout' => (int) env('IKES_GEOCODER_TIMEOUT', 4),
+        'cache_jam' => (int) env('IKES_GEOCODER_CACHE_JAM', 168),
+    ],
+
+    // Aturan pemesanan (divalidasi di server, zona waktu WIB / Asia/Jakarta; lihat App\Services\AturanPemesananService).
+    'pemesanan' => [
+        // Maksimal pemesanan (selain yang Dibatalkan) pada satu tanggal acara.
+        'maks_per_tanggal' => (int) env('IKES_MAKS_PEMESANAN_PER_TANGGAL', 3),
+        // Maksimal layanan berbeda dalam satu pemesanan.
+        'maks_layanan' => (int) env('IKES_MAKS_LAYANAN', 2),
+        // Jendela tanggal acara: paling cepat H-h_min, paling lambat H-h_maks dari hari ini (WIB). Di luarnya ditolak.
+        'h_min' => (int) env('IKES_H_MIN', 30),
+        'h_maks' => (int) env('IKES_H_MAKS', 90),
+        // 1 akun pelanggan = 1 pemesanan aktif (Menunggu Konfirmasi / Dikonfirmasi) pada satu waktu.
+        'satu_pemesanan_aktif' => (bool) env('IKES_SATU_PEMESANAN_AKTIF', true),
+    ],
+
+    // Nomor WhatsApp. cek_aktif=true menolak nomor yang DIPASTIKAN tidak terdaftar di WhatsApp (butuh FONNTE_TOKEN dan
+    // device Fonnte tersambung). Bila gateway tidak bisa dihubungi, pemesanan tetap diterima (fail-open).
+    'wa' => [
+        'cek_aktif' => (bool) env('IKES_WA_CEK_AKTIF', false),
+        'cache_jam' => (int) env('IKES_WA_CACHE_JAM', 24),
+    ],
+
+    // Rekening untuk transfer manual (dikonfirmasi lewat WhatsApp Ike's Gallery). Kosong = belum diisi di .env.
+    'rekening' => [
+        'bank' => env('IKES_BANK'),
+        'nomor' => env('IKES_REKENING'),
+        'atas_nama' => env('IKES_REKENING_NAMA'),
+    ],
 ];

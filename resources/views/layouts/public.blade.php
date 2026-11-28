@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', "Ike's Gallery – Wedding & Catering")</title>
     <x-tw />
+    @stack('styles')
 </head>
 @php
     $nav = [['beranda', 'Beranda'], ['katalog', 'Katalog'], ['gallery', 'Gallery'], ['testimoni', 'Testimoni'], ['profil', 'Profil Usaha'], ['pemesanan.cek', 'Cek Pesanan'], ['pemesanan.create', 'Pesan']];
@@ -34,6 +35,7 @@
         <div class="flex items-center gap-3">
             
            @auth('pelanggan')
+    <a href="{{ route('akun') }}" class="hidden sm:inline-flex items-center gap-2 border border-gold text-burgundy hover:bg-gold/10 font-semibold text-sm px-5 py-2.5 rounded-full transition">Akun Saya</a>
     <form method="POST" action="{{ route('pelanggan.logout') }}" class="hidden sm:block">
         @csrf
         <button type="submit" class="inline-flex items-center gap-2 bg-gold hover:bg-gold-dark text-burgundy-dark font-semibold text-sm px-5 py-2.5 rounded-full transition shadow-md">Logout</button>
@@ -48,7 +50,14 @@
     <div id="mobileMenu" class="hidden md:hidden border-t border-gold/20 bg-white">
         <div class="px-6 py-4 flex flex-col gap-4 text-sm font-medium">
             @foreach ($nav as [$r, $t])<a href="{{ route($r) }}" class="{{ request()->routeIs($r . '*') ? 'text-burgundy font-semibold' : 'text-charcoal' }}">{{ $t }}</a>@endforeach
-            <a href="{{ route('admin.login') }}" class="bg-gold text-burgundy-dark font-semibold text-center py-2.5 rounded-full">Login Admin</a>
+            @auth('pelanggan')
+                <a href="{{ route('akun') }}" class="{{ request()->routeIs('akun') ? 'text-burgundy font-semibold' : 'text-charcoal' }}">Akun Saya</a>
+                <form method="POST" action="{{ route('pelanggan.logout') }}">@csrf<button type="submit" class="w-full bg-gold text-burgundy-dark font-semibold text-center py-2.5 rounded-full">Logout</button></form>
+            @else
+                <a href="{{ route('pelanggan.login') }}" class="bg-gold text-burgundy-dark font-semibold text-center py-2.5 rounded-full">Login</a>
+                <a href="{{ route('pelanggan.register') }}" class="border border-gold text-burgundy text-center py-2.5 rounded-full">Daftar</a>
+            @endauth
+            <a href="{{ route('admin.login') }}" class="text-xs text-charcoal/50 text-center">Login Admin</a>
         </div>
     </div>
 </header>

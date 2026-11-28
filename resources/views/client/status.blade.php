@@ -2,13 +2,13 @@
 @section('title', "Status Pesanan {$p->kode} – Ike's Gallery")
 @section('eyebrow', 'Status Pesanan')
 @section('judul', 'Perkembangan Pesanan Anda')
-@section('sub', 'Halaman ini hanya bisa dibuka sementara demi keamanan data Anda. Untuk melihatnya lagi, gunakan menu Cek Pesanan.')
+@section('sub', 'Rincian dan status pesanan Anda. Perubahan pesanan dibicarakan lewat konsultasi WhatsApp bersama tim kami.')
 @section('content')
 @php
     $bayar = (int) $p->pembayaran->sum('nominal');
     $sisa = max(0, $p->total_biaya - $bayar);
     $kembali = (int) $p->pengembalian->sum('nominal');
-    $row = fn($a, $b) => '<div class="flex justify-between gap-6 py-2.5 border-b border-gray-100 text-sm"><dt class="text-charcoal/60">' . $a . '</dt><dd class="text-right font-medium">' . $b . '</dd></div>';
+    $baris = 'flex justify-between gap-6 py-2.5 border-b border-gray-100 text-sm';
 @endphp
 <section class="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-6">
     <div class="card overflow-hidden">
@@ -19,13 +19,43 @@
         </div>
         <div class="p-6 sm:p-10">
             <dl>
-                {!! $row('Nama Pemesan', e($p->klien->nama)) !!}
-                {!! $row('Layanan', $p->detail->map(fn($d) => e($d->layanan->nama) . ' × ' . $d->jumlah)->implode('<br>')) !!}
-                {!! $row('Tanggal Acara', e(tgl_long($p->tanggal_acara))) !!}
-                {!! $row('Lokasi Acara', e($p->lokasi_acara)) !!}
-                @if ($p->diskon > 0){!! $row('Diskon', '− ' . e(rupiah($p->diskon))) !!}@endif
-                {!! $row('Total Biaya', e(rupiah($p->total_biaya))) !!}
-                {!! $row('Sudah Dibayar', '<span class="text-green-700">' . e(rupiah($bayar)) . '</span>') !!}
+                <div class="{{ $baris }}"><dt class="text-charcoal/60">Nama Pemesan</dt><dd class="text-right font-medium">{{ $p->klien->nama }}</dd></div>
+                @if ($p->klien->alamat || $p->klien->petaUrl())
+                    <div class="{{ $baris }}">
+                        <dt class="text-charcoal/60">Alamat Pemesan</dt>
+                        <dd class="text-right font-medium">
+                            {{ $p->klien->alamat ?: '-' }}
+                            @if ($p->klien->petaUrl())<a href="{{ $p->klien->petaUrl() }}" target="_blank" rel="noopener" class="block text-xs font-normal text-burgundy underline">Lihat di peta</a>@endif
+                        </dd>
+                    </div>
+                @endif
+                <div class="{{ $baris }}">
+                    <dt class="text-charcoal/60">Layanan</dt>
+                    <dd class="text-right font-medium">
+                        @foreach ($p->detail as $d)
+                            <span class="block mb-1.5 last:mb-0">
+                                <span class="block">{{ $d->layanan?->nama ?? 'Layanan dihapus' }} × {{ $d->jumlah }}</span>
+                                @if ($d->custom_request)
+                                    <span class="block text-xs font-normal text-charcoal/60 whitespace-pre-line"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</span>
+                                @endif
+                            </span>
+                        @endforeach
+                    </dd>
+                </div>
+                <div class="{{ $baris }}"><dt class="text-charcoal/60">Tanggal Acara</dt><dd class="text-right font-medium">{{ tgl_long($p->tanggal_acara) }}</dd></div>
+                <div class="{{ $baris }}">
+                    <dt class="text-charcoal/60">Lokasi Acara</dt>
+                    <dd class="text-right font-medium">
+                        {{ $p->lokasi_acara }}
+                        @if ($p->lokasi_detail)<span class="block text-xs font-normal text-charcoal/60">{{ $p->lokasi_detail }}</span>@endif
+                        @if ($p->petaUrl())<a href="{{ $p->petaUrl() }}" target="_blank" rel="noopener" class="block text-xs font-normal text-burgundy underline">Lihat di peta</a>@endif
+                    </dd>
+                </div>
+                {{-- Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan. --}}
+                @if ($p->catatan)<div class="{{ $baris }}"><dt class="text-charcoal/60">Catatan</dt><dd class="text-right whitespace-pre-line">{{ $p->catatan }}</dd></div>@endif
+                @if ($p->diskon > 0)<div class="{{ $baris }}"><dt class="text-charcoal/60">Diskon</dt><dd class="text-right font-medium">− {{ rupiah($p->diskon) }}</dd></div>@endif
+                <div class="{{ $baris }}"><dt class="text-charcoal/60">Total Biaya</dt><dd class="text-right font-medium">{{ rupiah($p->total_biaya) }}</dd></div>
+                <div class="{{ $baris }}"><dt class="text-charcoal/60">Sudah Dibayar</dt><dd class="text-right font-medium text-green-700">{{ rupiah($bayar) }}</dd></div>
                 <div class="flex justify-between items-center pt-4"><dt class="font-medium text-burgundy">Sisa Tagihan</dt><dd class="font-serif text-2xl text-burgundy">{{ rupiah($sisa) }}</dd></div>
             </dl>
             @if ($p->status_pemesanan === 'Dibatalkan')
@@ -43,7 +73,7 @@
     <div class="card overflow-hidden">
         <div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Riwayat Pembayaran</h2></div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Metode</th><th class="text-right">Nominal</th></tr></thead><tbody>
-            @foreach ($p->pembayaran as $x)<tr><td>{{ tgl($x->tanggal_bayar) }}</td><td>{{ $x->jenis_pembayaran }}</td><td>{{ $x->metode_bayar }}</td><td class="text-right">{{ rupiah($x->nominal) }}</td></tr>@endforeach
+            @foreach ($p->pembayaran as $x)<tr><td>{{ tgl($x->tanggal_bayar) }}</td><td>{{ $x->jenis_pembayaran }}</td><td>{{ $x->metode_bayar }}@if ($x->kanal) <span class="text-xs text-charcoal/60">({{ $x->kanal }})</span>@endif</td><td class="text-right">{{ rupiah($x->nominal) }}</td></tr>@endforeach
         </tbody></table></div>
     </div>
     @endif
@@ -57,12 +87,28 @@
     </div>
     @endif
 
+    {{-- Perubahan pesanan tidak dilakukan sendiri oleh pelanggan: ia memengaruhi jadwal, ketersediaan, dan tagihan, jadi
+         dikonsultasikan dengan owner. Setiap tombol membuka WhatsApp dengan pesan berisi kode, nama pemesan, dan tanggal acara. --}}
+    <div class="card p-6 sm:p-8">
+        <h2 class="font-serif text-lg text-burgundy">Ingin Mengubah Pesanan?</h2>
+        @if ($p->masihBerjalan())
+            <p class="text-sm text-charcoal/70 mt-2 leading-relaxed">Perubahan paket, tanggal, lokasi, atau rincian tidak dapat dilakukan langsung dari halaman ini. Konsultasikan dengan tim kami lewat WhatsApp; pesan akan terisi otomatis dengan kode pesanan, nama pemesan, dan tanggal acara.</p>
+            <div class="mt-4 grid sm:grid-cols-2 gap-3">
+                @foreach (\App\Models\Pemesanan::JENIS_PERUBAHAN as $jenis => $label)
+                    <a href="{{ $p->waUbahUrl($jenis) }}" target="_blank" rel="noopener" class="btn btn-o py-3 text-sm">💬 {{ $label }}</a>
+                @endforeach
+            </div>
+        @else
+            <p class="text-sm text-charcoal/70 mt-2 leading-relaxed">Pesanan ini sudah {{ $p->status_pemesanan === 'Dibatalkan' ? 'dibatalkan' : 'selesai' }} sehingga tidak dapat diubah. Untuk pertanyaan lain, hubungi kami lewat WhatsApp.</p>
+        @endif
+    </div>
+
     <div class="flex flex-col sm:flex-row gap-3">
-        <a href="https://wa.me/{{ config('ikes.wa_number') }}?text={{ rawurlencode("Halo Ike's Gallery, saya ingin menanyakan pesanan dengan kode {$p->kode}.") }}" target="_blank" rel="noopener" class="btn btn-p flex-1 py-3.5 border border-gold/40">💬 Tanya via WhatsApp</a>
+        <a href="{{ $p->waTanyaUrl() }}" target="_blank" rel="noopener" class="btn btn-p flex-1 py-3.5 border border-gold/40">💬 Tanya via WhatsApp</a>
         @if ($p->status_pemesanan === 'Selesai' && ! $p->testimoni)
             <a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-o flex-1 py-3.5">✍️ Kirim Testimoni</a>
         @endif
-        <a href="{{ route('beranda') }}" class="btn btn-o flex-1 py-3.5">Kembali ke Beranda</a>
+        <a href="{{ route('pemesanan.cek') }}" class="btn btn-o flex-1 py-3.5">Semua Pesanan Saya</a>
     </div>
 </section>
 @endsection

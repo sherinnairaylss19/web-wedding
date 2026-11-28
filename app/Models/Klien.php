@@ -12,6 +12,7 @@ class Klien extends Model
 
     protected $table = 'klien';
     protected $guarded = [];
+    protected $casts = ['alamat_lat' => 'decimal:7', 'alamat_lng' => 'decimal:7'];
 
     protected static function booted(): void
     {
@@ -26,19 +27,25 @@ class Klien extends Model
 
     public function pemesanan() { return $this->hasMany(Pemesanan::class); }
 
+    /** Tautan peta untuk titik alamat klien, atau null bila belum ada titik. */
+    public function petaUrl(): ?string { return peta_url($this->alamat_lat, $this->alamat_lng); }
+
     /**
      * Klien dengan nomor ini (format apa pun: 0812-xxx = +62 812 xxx), atau buat baru bila belum ada. Satu query
      * ber-indeks, tidak memuat semua klien. Klien yang pernah dihapus lunak dipulihkan. Klien lama tidak diubah
      * datanya; klien baru menyimpan nomor sesuai ketikan.
      */
-    public static function cariAtauBuat(string $noHp, string $nama, ?string $alamat = null): self
+    public static function cariAtauBuat(string $noHp, string $nama, ?string $alamat = null, ?float $lat = null, ?float $lng = null): self
     {
         $norm = normalisasi_hp($noHp);
         $klien = static::withTrashed()->where('no_hp_normal', $norm)->first();
 
         if (! $klien) {
             try {
-                $klien = static::create(['no_hp' => trim($noHp), 'nama' => $nama, 'alamat' => $alamat]);
+                $klien = static::create([
+                    'no_hp' => trim($noHp), 'nama' => $nama, 'alamat' => $alamat,
+                    'alamat_lat' => $lat, 'alamat_lng' => $lng,
+                ]);
             } catch (UniqueConstraintViolationException) {
                 // Pemesanan lain dengan nomor yang sama baru saja membuatnya. lockForUpdate membaca data terbaru yang
                 // sudah di-commit (select biasa di dalam transaksi bisa tidak melihatnya).
@@ -48,6 +55,12 @@ class Klien extends Model
 
         if ($klien->trashed()) {
             $klien->restore();
+        }
+
+        // Form ini publik (tanpa login), jadi data alamat klien lama tidak boleh ditimpa oleh siapa pun yang mengetahui
+        // nomornya. Satu pengecualian aman: klien yang alamat dan titik petanya masih kosong dilengkapi.
+        if ($lat !== null && $lng !== null && blank($klien->alamat) && $klien->alamat_lat === null) {
+            $klien->update(['alamat' => $alamat, 'alamat_lat' => $lat, 'alamat_lng' => $lng]);
         }
 
         return $klien;

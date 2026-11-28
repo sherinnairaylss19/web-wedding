@@ -1,32 +1,48 @@
 <?php
 
 use App\Http\Controllers\Admin;
+use App\Http\Controllers\AkunController;
 use App\Http\Controllers\PemesananController;
+use App\Http\Controllers\PetaController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\TestimoniController;
 use App\Http\Controllers\PelangganAuthController;
 use App\Http\Middleware\PelangganAuth;
 use Illuminate\Support\Facades\Route;
 
-/* ---------- Publik (calon klien, tanpa login) ---------- */
+/* ---------- Publik (tanpa login) ---------- */
 Route::get('/', [PublicController::class, 'beranda'])->name('beranda');
 Route::redirect('/ikes_gallery', '/'); // link lama tetap berfungsi
 Route::get('/katalog', [PublicController::class, 'katalog'])->name('katalog');
 Route::get('/gallery', [PublicController::class, 'gallery'])->name('gallery');
 Route::get('/profil', [PublicController::class, 'profil'])->name('profil');
 
-Route::get('/pemesanan', [PemesananController::class, 'create'])->name('pemesanan.create');
-Route::post('/pemesanan', [PemesananController::class, 'store'])->middleware('throttle:10,1')->name('pemesanan.store');
-Route::get('/pemesanan/{pemesanan}', [PemesananController::class, 'ringkasan'])->name('pemesanan.ringkasan')->middleware('signed');
+/* ---------- Area pelanggan (wajib login guard 'pelanggan') ----------
+ * Belum login -> /masuk; tujuan awal (mis. /pemesanan?layanan=3) disimpan di session 'pelanggan.intended' oleh
+ * middleware PelangganAuth dan dipakai PelangganAuthController setelah masuk atau daftar. */
+Route::middleware('pelanggan')->group(function () {
+    Route::get('/pemesanan', [PemesananController::class, 'create'])->name('pemesanan.create');
+    Route::post('/pemesanan', [PemesananController::class, 'store'])->middleware('throttle:10,1')->name('pemesanan.store');
+    Route::get('/akun', [AkunController::class, 'index'])->name('akun');
 
-Route::get('/cek-pesanan', [PemesananController::class, 'cek'])->name('pemesanan.cek');
-Route::post('/cek-pesanan', [PemesananController::class, 'cekProses'])->middleware('throttle:5,1')->name('pemesanan.cek.proses');
-Route::get('/cek-pesanan/{pemesanan}', [PemesananController::class, 'status'])->middleware('signed')->name('pemesanan.status');
+    // Pencarian alamat untuk peta di form pemesanan (JSON; Nominatim dipanggil dari server, lihat GeocodingService).
+    Route::get('/peta/cari', [PetaController::class, 'cari'])->middleware('throttle:20,1')->name('peta.cari');
+    Route::get('/peta/alamat', [PetaController::class, 'alamat'])->middleware('throttle:30,1')->name('peta.alamat');
+
+    // Cek Pesanan: hanya pesanan milik akun yang login (kepemilikan dicek di controller). Tanpa tautan bertanda tangan:
+    // login + kepemilikan sudah cukup, dan halaman tidak kedaluwarsa. {pemesanan} sengaja bukan route model binding
+    // (binding berjalan sebelum middleware ini, sehingga tamu bisa membedakan kode yang ada/tidak lewat 404 vs redirect).
+    Route::get('/cek-pesanan', [PemesananController::class, 'cek'])->name('pemesanan.cek');
+    Route::post('/cek-pesanan', [PemesananController::class, 'cekProses'])->middleware('throttle:10,1')->name('pemesanan.cek.proses');
+    Route::get('/cek-pesanan/{pemesanan}', [PemesananController::class, 'status'])->name('pemesanan.status');
+});
+// Ringkasan berisi data pribadi: tautan harus bertanda tangan (dicek lebih dulu agar tautan rusak langsung 403), lalu pemiliknya harus login.
+Route::get('/pemesanan/{pemesanan}', [PemesananController::class, 'ringkasan'])->middleware(['signed', 'pelanggan'])->name('pemesanan.ringkasan');
 
 Route::get('/testimoni', [TestimoniController::class, 'index'])->name('testimoni');
 Route::post('/testimoni', [TestimoniController::class, 'store'])->middleware([PelangganAuth::class, 'throttle:10,1'])->name('testimoni.store');
 
-/* ---------- Login & daftar user (untuk kirim testimoni) ---------- */
+/* ---------- Login & daftar pelanggan (untuk memesan dan kirim testimoni) ---------- */
 Route::get('/masuk', [PelangganAuthController::class, 'showLogin'])->name('pelanggan.login');
 Route::post('/masuk', [PelangganAuthController::class, 'login'])->middleware('throttle:10,1')->name('pelanggan.login.submit');
 Route::get('/daftar', [PelangganAuthController::class, 'showRegister'])->name('pelanggan.register');
