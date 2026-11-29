@@ -19,6 +19,9 @@ class KonfirmasiPembayaran extends Model
         'diverifikasi_pada' => 'datetime',
     ];
 
+    /** Jenis pembayaran yang boleh dikonfirmasi pelanggan (sama dengan pembayaran.jenis_pembayaran). */
+    public const JENIS = ['DP', 'Pelunasan'];
+
     public const MENUNGGU = 'Menunggu';
     public const DITERIMA = 'Diterima';
     public const DITOLAK = 'Ditolak';

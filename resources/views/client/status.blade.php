@@ -9,6 +9,26 @@
     $sisa = max(0, $p->total_biaya - $bayar);
     $kembali = (int) $p->pengembalian->sum('nominal');
     $baris = 'flex justify-between gap-6 py-2.5 border-b border-gray-100 text-sm';
+
+    // Konfirmasi pembayaran (bukti transfer yang menunggu verifikasi admin). Diurutkan per id agar urutannya pasti.
+    $riwayatK = $p->konfirmasiPembayaran->sortByDesc('id')->values();
+    $menunggu = $riwayatK->firstWhere('status', \App\Models\KonfirmasiPembayaran::MENUNGGU);
+    $kTerakhir = $riwayatK->first();
+    // Form hanya dibuka bila pesanan masih bisa menerima pembayaran dan tidak ada konfirmasi yang sedang menunggu (aturan yang sama dengan service).
+    $bisaKirim = $p->status_pemesanan !== 'Dibatalkan' && $sisa > 0 && ! $menunggu;
+    $kurangDp = max(0, $p->dpTarget() - $bayar);
+    $nominalDp = $kurangDp > 0 ? min($kurangDp, $sisa) : $sisa;
+    $jenisAwal = old('jenis_pembayaran', $kurangDp > 0 ? 'DP' : 'Pelunasan');
+    $tglMin = $p->created_at->copy()->timezone('Asia/Jakarta')->toDateString();
+    $tglMaks = now('Asia/Jakarta')->toDateString();
+    // Galat khusus kartu konfirmasi pembayaran (bukan semua galat halaman, agar galat form reschedule tidak ikut tampil di sini).
+    $adaGalat = $errors->hasAny(['konfirmasi', 'jenis_pembayaran', 'kanal', 'nominal', 'tanggal_bayar', 'bukti_transfer', 'referensi', 'catatan']);
+
+    // Pengajuan reschedule mandiri. $alasanTidakBisaReschedule (dari controller): null = layak, teks = penjelasan belum/tidak bisa.
+    $riwayatR = $p->pengajuanReschedule;
+    $rMenunggu = $riwayatR->firstWhere('status', \App\Models\PengajuanReschedule::MENUNGGU);
+    $bisaReschedule = $alasanTidakBisaReschedule === null;
+    $galatReschedule = $errors->hasAny(['reschedule', 'tanggal_baru', 'alasan']);
 @endphp
 <section class="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-6">
     <div class="card overflow-hidden">
@@ -78,6 +98,140 @@
     </div>
     @endif
 
+    @if ($riwayatK->isNotEmpty() || $bisaKirim || $errors->has('konfirmasi'))
+    <div id="konfirmasi-pembayaran" class="card overflow-hidden scroll-mt-28">
+        <div class="px-6 py-4 border-b border-gold/20">
+            <h2 class="font-serif text-lg text-burgundy">Konfirmasi Pembayaran</h2>
+            <p class="text-xs text-charcoal/60 mt-1">Sudah transfer? Kirim bukti pembayaran di sini. Status pembayaran baru berubah setelah tim kami memverifikasinya.</p>
+        </div>
+
+        @if ($errors->has('konfirmasi'))
+            <div role="alert" class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+                <p class="font-semibold">Konfirmasi belum terkirim</p>
+                <p class="mt-0.5">{{ $errors->first('konfirmasi') }}</p>
+            </div>
+        @elseif ($adaGalat)
+            <div role="alert" class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+                <p class="font-semibold">Konfirmasi belum terkirim</p>
+                <p class="mt-0.5">Periksa kembali isian yang ditandai di bawah, lalu kirim ulang.</p>
+            </div>
+        @endif
+
+        @if ($menunggu)
+            <div class="mx-6 mt-6 rounded-xl bg-ivory border border-gold/40 px-4 py-3 text-sm text-charcoal/80">
+                <p class="font-semibold text-burgundy">Menunggu verifikasi admin</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Konfirmasi {{ $menunggu->jenis_pembayaran }} sebesar {{ rupiah($menunggu->nominal) }} sudah kami terima. Formulir baru dapat diisi lagi setelah konfirmasi ini diproses.</p>
+            </div>
+        @elseif ($kTerakhir && $kTerakhir->status === \App\Models\KonfirmasiPembayaran::DITOLAK && $bisaKirim)
+            <div class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">
+                <p class="font-semibold">Konfirmasi terakhir Anda ditolak</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Alasan dapat dilihat pada riwayat di bawah. Silakan perbaiki lalu kirim konfirmasi baru.</p>
+            </div>
+        @endif
+
+        @if ($bisaKirim)
+        {{-- Instruksi Virtual Account statis (config/pembayaran.php); hanya informasi, di luar form konfirmasi. --}}
+        <x-va-statis :p="$p" />
+        <form id="formKonfirmasi" method="POST" action="{{ route('pemesanan.konfirmasi.store', $p) }}" enctype="multipart/form-data" class="p-6 space-y-4" novalidate>
+            @csrf
+            @if (config('ikes.rekening.nomor'))
+                <div class="rounded-xl bg-ivory border border-gold/30 p-4 text-xs space-y-1">
+                    <p class="font-semibold text-burgundy">Rekening transfer manual</p>
+                    <p class="text-charcoal/80">{{ config('ikes.rekening.bank') }} <span class="font-mono font-semibold">{{ config('ikes.rekening.nomor') }}</span>@if (config('ikes.rekening.atas_nama')) a.n. {{ config('ikes.rekening.atas_nama') }}@endif</p>
+                </div>
+            @endif
+
+            <div class="grid sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="k_jenis" class="lbl">Jenis Pembayaran <span class="text-red-600">*</span></label>
+                    <select id="k_jenis" name="jenis_pembayaran" class="inp @error('jenis_pembayaran') !border-red-400 @enderror" required>
+                        @if ($kurangDp > 0)<option value="DP" @selected($jenisAwal === 'DP')>DP</option>@endif
+                        <option value="Pelunasan" @selected($jenisAwal === 'Pelunasan' || $kurangDp <= 0)>Pelunasan</option>
+                    </select>
+                    @error('jenis_pembayaran')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+                <div>
+                    <label for="k_kanal" class="lbl">Kanal Pembayaran <span class="text-red-600">*</span></label>
+                    <select id="k_kanal" name="kanal" class="inp @error('kanal') !border-red-400 @enderror" required>
+                        @foreach (\App\Models\Pembayaran::KANAL as $kn)<option value="{{ $kn }}" @selected(old('kanal', \App\Models\Pembayaran::KANAL_MANUAL) === $kn)>{{ $kn }}</option>@endforeach
+                    </select>
+                    @error('kanal')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="k_nominal" class="lbl">Nominal (Rp) <span class="text-red-600">*</span></label>
+                    <input id="k_nominal" name="nominal" type="number" min="1" max="{{ $sisa }}" step="1" inputmode="numeric" value="{{ old('nominal', $jenisAwal === 'DP' ? $nominalDp : $sisa) }}" class="inp @error('nominal') !border-red-400 @enderror" required>
+                    <p id="k_hint_nominal" class="mt-1 text-[11px] text-charcoal/50">@if ($kurangDp > 0)DP minimal {{ rupiah($kurangDp) }} ({{ config('ikes.dp_persen') }}% dari total). @endif Pelunasan harus sama dengan sisa tagihan {{ rupiah($sisa) }}.</p>
+                    @error('nominal')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+                <div>
+                    <label for="k_tanggal" class="lbl">Tanggal Pembayaran <span class="text-red-600">*</span></label>
+                    <input id="k_tanggal" name="tanggal_bayar" type="date" min="{{ $tglMin }}" max="{{ $tglMaks }}" value="{{ old('tanggal_bayar', $tglMaks) }}" class="inp @error('tanggal_bayar') !border-red-400 @enderror" required>
+                    @error('tanggal_bayar')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="k_referensi" class="lbl">Nomor Referensi / Virtual Account <span class="text-charcoal/40 font-normal">(wajib bila tanpa bukti)</span></label>
+                <input id="k_referensi" name="referensi" maxlength="60" value="{{ old('referensi') }}" placeholder="Contoh: 8077 1234 5678" class="inp @error('referensi') !border-red-400 @enderror">
+                @error('referensi')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+            </div>
+
+            <div>
+                <label for="k_bukti" class="lbl">Bukti Transfer <span id="k_hint_bukti" class="text-charcoal/40 font-normal">(wajib untuk Transfer Manual · JPG/PNG/WEBP, maks 4 MB)</span></label>
+                <input id="k_bukti" name="bukti_transfer" type="file" accept="image/jpeg,image/png,image/webp" class="inp @error('bukti_transfer') !border-red-400 @enderror">
+                @if ($adaGalat)<p class="mt-1 text-[11px] text-charcoal/50">Pilih ulang file bukti Anda; file tidak dapat dipertahankan setelah halaman dimuat ulang.</p>@endif
+                @error('bukti_transfer')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+            </div>
+
+            <div>
+                <label for="k_catatan" class="lbl">Pesan Tambahan <span class="text-charcoal/40 font-normal">(opsional)</span></label>
+                <input id="k_catatan" name="catatan" maxlength="255" value="{{ old('catatan') }}" placeholder="Contoh: Transfer atas nama Budi" class="inp @error('catatan') !border-red-400 @enderror">
+                @error('catatan')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+            </div>
+
+            <button type="submit" class="btn btn-p w-full py-3 border border-gold/40">Kirim Konfirmasi Pembayaran</button>
+        </form>
+        @endif
+
+        @if ($riwayatK->isNotEmpty())
+        <div class="{{ $bisaKirim || $menunggu ? 'border-t border-gold/20 mt-2' : '' }}">
+            <p class="px-6 pt-5 text-xs uppercase tracking-wider text-charcoal/50">Riwayat Konfirmasi</p>
+            <ul class="divide-y divide-gray-100">
+                @foreach ($riwayatK as $x)
+                <li class="px-6 py-4 text-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="font-medium text-burgundy">{{ $x->jenis_pembayaran }} · {{ rupiah($x->nominal) }}</p>
+                            <p class="text-xs text-charcoal/60 mt-0.5">{{ $x->kanal }} · dibayar {{ tgl($x->tanggal_bayar) }} · dikirim {{ tgl($x->created_at) }}</p>
+                        </div>
+                        <x-badge :t="$x->status" />
+                    </div>
+                    @if ($x->referensi || $x->catatan || $x->bukti_transfer)
+                        <div class="mt-2 text-xs text-charcoal/70 space-y-0.5">
+                            @if ($x->referensi)<p><span class="text-charcoal/50">Referensi:</span> {{ $x->referensi }}</p>@endif
+                            @if ($x->catatan)<p class="whitespace-pre-line"><span class="text-charcoal/50">Pesan:</span> {{ $x->catatan }}</p>@endif
+                            @if ($x->bukti_transfer)<p><span class="text-charcoal/50">Bukti:</span> terlampir</p>@endif
+                        </div>
+                    @endif
+                    @if ($x->status === \App\Models\KonfirmasiPembayaran::DITOLAK)
+                        <div class="mt-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800">
+                            <p class="font-semibold">Alasan penolakan</p>
+                            <p class="mt-0.5 whitespace-pre-line">{{ $x->alasan_tolak ?: '-' }}</p>
+                        </div>
+                    @elseif ($x->status === \App\Models\KonfirmasiPembayaran::DITERIMA)
+                        <p class="mt-3 rounded-xl bg-green-50 border border-green-200 px-4 py-2.5 text-xs text-green-800">Sudah diverifikasi{{ $x->diverifikasi_pada ? ' pada ' . tgl($x->diverifikasi_pada) : '' }} dan tercatat di Riwayat Pembayaran.</p>
+                    @endif
+                </li>
+                @endforeach
+            </ul>
+        </div>
+        @endif
+    </div>
+    @endif
+
     @if ($p->reschedule->isNotEmpty())
     <div class="card overflow-hidden">
         <div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Perubahan Tanggal Acara</h2></div>
@@ -85,6 +239,93 @@
             @foreach ($p->reschedule as $x)<tr><td>{{ tgl($x->created_at) }}</td><td>{{ tgl($x->tanggal_lama) }}</td><td>{{ tgl($x->tanggal_baru) }}</td><td>{{ $x->alasan }}</td></tr>@endforeach
         </tbody></table></div>
     </div>
+    @endif
+
+    {{-- Ajukan Reschedule: pelanggan meminta pindah tanggal acara. Hanya mencatat permintaan (tanggal acara tidak berubah sampai
+         admin menyetujui). Form hanya untuk pesanan yang layak (lihat PengajuanRescheduleService::alasanTidakBisa); riwayat selalu tampil. --}}
+    @if ($riwayatR->isNotEmpty() || $p->masihBerjalan() || $galatReschedule)
+    <div id="ajukan-reschedule" class="card overflow-hidden scroll-mt-28">
+        <div class="px-6 py-4 border-b border-gold/20">
+            <h2 class="font-serif text-lg text-burgundy">Ajukan Reschedule</h2>
+            <p class="text-xs text-charcoal/60 mt-1">Ingin memindahkan tanggal acara? Ajukan di sini. Tanggal acara Anda baru berubah setelah tim kami menyetujui pengajuan.</p>
+        </div>
+
+        @if ($galatReschedule)
+            <div role="alert" class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+                <p class="font-semibold">Pengajuan belum terkirim</p>
+                <p class="mt-0.5">{{ $errors->has('reschedule') ? $errors->first('reschedule') : 'Periksa kembali isian yang ditandai di bawah, lalu kirim ulang.' }}</p>
+            </div>
+        @endif
+
+        @if ($rMenunggu)
+            <div class="mx-6 mt-6 mb-2 rounded-xl bg-ivory border border-gold/40 px-4 py-3 text-sm text-charcoal/80">
+                <p class="font-semibold text-burgundy">Menunggu tanggapan tim kami</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Pengajuan pindah ke {{ tgl_long($rMenunggu->tanggal_baru) }} sudah kami terima. Pengajuan baru dapat dikirim setelah pengajuan ini diproses.</p>
+            </div>
+        @elseif ($bisaReschedule)
+            <form id="formReschedule" method="POST" action="{{ route('pemesanan.reschedule.store', $p) }}" class="p-6 space-y-4" novalidate>
+                @csrf
+                <div class="rounded-xl bg-ivory border border-gold/30 p-4 text-xs space-y-1.5">
+                    <div class="flex justify-between gap-4"><span class="text-charcoal/60">Tanggal acara saat ini</span><span class="font-medium">{{ tgl_long($p->tanggal_acara) }}</span></div>
+                    <div class="flex justify-between gap-4"><span class="text-charcoal/60">Tanggal baru yang dapat dipilih</span><span>{{ tgl($jendelaReschedule[0]) }} – {{ tgl($jendelaReschedule[1]) }}</span></div>
+                </div>
+
+                <div>
+                    <label for="r_tanggal" class="lbl">Tanggal Baru <span class="text-red-600">*</span></label>
+                    <input id="r_tanggal" name="tanggal_baru" type="date" min="{{ $jendelaReschedule[0]->toDateString() }}" max="{{ $jendelaReschedule[1]->toDateString() }}" value="{{ old('tanggal_baru') }}" class="inp @error('tanggal_baru') !border-red-400 @enderror" required>
+                    <p class="mt-1 text-[11px] text-charcoal/50">Tanggal yang kuotanya sudah penuh tidak dapat dipilih; kami akan memberi tahu bila tanggal pilihan Anda penuh.</p>
+                    @error('tanggal_baru')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+
+                <div>
+                    <label for="r_alasan" class="lbl">Alasan Reschedule <span class="text-red-600">*</span></label>
+                    <textarea id="r_alasan" name="alasan" rows="4" minlength="10" maxlength="500" placeholder="Ceritakan singkat alasan Anda memindahkan tanggal acara" class="inp @error('alasan') !border-red-400 @enderror" required>{{ old('alasan') }}</textarea>
+                    <p class="mt-1 text-[11px] text-charcoal/50">Minimal 10 dan maksimal 500 karakter.</p>
+                    @error('alasan')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+
+                <button type="submit" class="btn btn-p w-full py-3 border border-gold/40">Kirim Pengajuan Reschedule</button>
+            </form>
+        @elseif ($p->masihBerjalan() && ! $errors->has('reschedule'))
+            <p class="mx-6 mt-6 mb-2 rounded-xl bg-ivory border border-gold/30 px-4 py-3 text-xs leading-relaxed text-charcoal/70">{{ $alasanTidakBisaReschedule }}</p>
+        @endif
+
+        @if ($riwayatR->isNotEmpty())
+        <div class="{{ $rMenunggu || $bisaReschedule ? 'border-t border-gold/20 mt-2' : '' }}">
+            <p class="px-6 pt-5 text-xs uppercase tracking-wider text-charcoal/50">Riwayat Pengajuan</p>
+            <ul class="divide-y divide-gray-100">
+                @foreach ($riwayatR as $x)
+                <li class="px-6 py-4 text-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="font-medium text-burgundy">{{ tgl($x->tanggal_lama) }} → {{ tgl($x->tanggal_baru) }}</p>
+                            <p class="text-xs text-charcoal/60 mt-0.5">Diajukan {{ tgl($x->created_at) }}</p>
+                        </div>
+                        <x-badge :t="$x->status" />
+                    </div>
+                    <p class="mt-2 text-xs text-charcoal/70 whitespace-pre-line"><span class="text-charcoal/50">Alasan:</span> {{ $x->alasan }}</p>
+                    @if ($x->status === \App\Models\PengajuanReschedule::DITOLAK)
+                        <div class="mt-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800">
+                            <p class="font-semibold">Alasan penolakan</p>
+                            <p class="mt-0.5 whitespace-pre-line">{{ $x->catatan_admin ?: '-' }}</p>
+                        </div>
+                    @elseif ($x->status === \App\Models\PengajuanReschedule::DISETUJUI)
+                        <div class="mt-3 rounded-xl bg-green-50 border border-green-200 px-4 py-2.5 text-xs text-green-800">
+                            <p>Pengajuan disetujui{{ $x->diproses_pada ? ' pada ' . tgl($x->diproses_pada) : '' }}.</p>
+                            @if ($x->catatan_admin)<p class="mt-0.5 whitespace-pre-line">{{ $x->catatan_admin }}</p>@endif
+                        </div>
+                    @endif
+                </li>
+                @endforeach
+            </ul>
+        </div>
+        @endif
+    </div>
+    @endif
+
+    {{-- Testimoni yang sudah dikirim untuk pesanan ini: status dan artinya bagi pelanggan, beserta isi yang ia tulis. --}}
+    @if ($p->testimoni)
+        <x-status-testimoni :t="$p->testimoni" detail class="card p-6 sm:p-8" />
     @endif
 
     {{-- Perubahan pesanan tidak dilakukan sendiri oleh pelanggan: ia memengaruhi jadwal, ketersediaan, dan tagihan, jadi
@@ -105,10 +346,34 @@
 
     <div class="flex flex-col sm:flex-row gap-3">
         <a href="{{ $p->waTanyaUrl() }}" target="_blank" rel="noopener" class="btn btn-p flex-1 py-3.5 border border-gold/40">💬 Tanya via WhatsApp</a>
-        @if ($p->status_pemesanan === 'Selesai' && ! $p->testimoni)
-            <a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-o flex-1 py-3.5">✍️ Kirim Testimoni</a>
+        @if ($layakTestimoni)
+            <a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-p flex-1 py-3.5 border border-gold/40">✍️ Beri Testimoni</a>
         @endif
         <a href="{{ route('pemesanan.cek') }}" class="btn btn-o flex-1 py-3.5">Semua Pesanan Saya</a>
     </div>
 </section>
 @endsection
+@if ($adaGalat || $bisaKirim)
+@push('scripts')
+<script>
+(() => {
+    @if ($adaGalat)
+    document.getElementById('konfirmasi-pembayaran')?.scrollIntoView({ block: 'start' });
+    @endif
+    const f = document.getElementById('formKonfirmasi');
+    if (!f) return;
+    const jenis = f.elements.jenis_pembayaran, nom = f.elements.nominal, kanal = f.elements.kanal, hint = document.getElementById('k_hint_bukti');
+    const nominalDp = {{ (int) $nominalDp }}, nominalLunas = {{ (int) $sisa }}, va = @json(\App\Models\Pembayaran::KANAL_VA);
+    jenis.addEventListener('change', () => { nom.value = jenis.value === 'DP' ? nominalDp : nominalLunas; });
+    const ubahHint = () => { hint.textContent = kanal.value === va ? '(opsional bila nomor referensi diisi · JPG/PNG/WEBP, maks 4 MB)' : '(wajib untuk Transfer Manual · JPG/PNG/WEBP, maks 4 MB)'; };
+    kanal.addEventListener('change', ubahHint);
+    ubahHint();
+})();
+</script>
+@endpush
+@endif
+@if ($galatReschedule)
+@push('scripts')
+<script>document.getElementById('ajukan-reschedule')?.scrollIntoView({ block: 'start' });</script>
+@endpush
+@endif

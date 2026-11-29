@@ -38,6 +38,81 @@
             <tr><td colspan="3" class="text-right font-semibold text-burgundy">Total</td><td class="text-right font-semibold text-burgundy">{{ rupiah($p->total_biaya) }}</td></tr>
         </tbody></table></div></div>
 
+    {{-- Konfirmasi pembayaran dari pelanggan (bukti transfer/VA). Belum dihitung sebagai pembayaran sampai diterima di sini.
+         Galat dari KonfirmasiPembayaranService / controller memakai kunci 'konfirmasi' dan 'alasan_tolak'; keduanya ditampilkan di kartu ini. --}}
+    @php
+        $daftarK = $p->konfirmasiPembayaran->sortByDesc('id')->values();
+        $jumlahMenunggu = $daftarK->where('status', \App\Models\KonfirmasiPembayaran::MENUNGGU)->count();
+        $galatK = collect([$errors->first('konfirmasi'), $errors->first('alasan_tolak')])->filter()->values();
+    @endphp
+    @if ($daftarK->isNotEmpty() || $galatK->isNotEmpty())
+    <div id="konfirmasi-pembayaran" class="card overflow-hidden scroll-mt-28">
+        <div class="px-6 py-4 border-b border-gold/20 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-serif text-lg text-burgundy">Konfirmasi Pembayaran Pelanggan</h2>
+            @if ($jumlahMenunggu > 0)<span class="badge b-amber">{{ $jumlahMenunggu }} menunggu verifikasi</span>@endif
+        </div>
+
+        @if ($galatK->isNotEmpty())
+            <div role="alert" class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+                <p class="font-semibold">Konfirmasi tidak dapat diproses</p>
+                @foreach ($galatK as $g)<p class="mt-0.5">{{ $g }}</p>@endforeach
+            </div>
+        @endif
+
+        <ul class="divide-y divide-gray-100">
+            @foreach ($daftarK as $x)
+            @php $tolakBuka = $errors->has('alasan_tolak') && (string) old('_konf') === (string) $x->id; @endphp
+            <li class="p-6 text-sm space-y-3">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <p class="font-medium text-burgundy">{{ $x->jenis_pembayaran }} · {{ rupiah($x->nominal) }}</p>
+                        <p class="text-xs text-charcoal/60 mt-0.5">{{ $x->kanal }} · dibayar {{ tgl($x->tanggal_bayar) }} · dikirim {{ tgl($x->created_at) }}@if ($x->pelanggan) oleh {{ $x->pelanggan->nama }}@endif</p>
+                    </div>
+                    <x-badge :t="$x->status" />
+                </div>
+
+                @if ($x->referensi || $x->catatan || $x->bukti_transfer)
+                <div class="flex flex-wrap items-start gap-4">
+                    @if ($x->bukti_transfer)
+                        <a href="{{ route('admin.konfirmasi.bukti', $x) }}" target="_blank" rel="noopener" title="Lihat bukti transfer"><img src="{{ route('admin.konfirmasi.bukti', $x) }}" alt="Bukti transfer" class="w-16 h-16 object-cover rounded border border-gold/40"></a>
+                    @endif
+                    <div class="text-xs text-charcoal/70 space-y-0.5">
+                        @if ($x->referensi)<p><span class="text-charcoal/50">Referensi:</span> {{ $x->referensi }}</p>@endif
+                        @if ($x->catatan)<p class="whitespace-pre-line"><span class="text-charcoal/50">Catatan pelanggan:</span> {{ $x->catatan }}</p>@endif
+                        @unless ($x->bukti_transfer)<p class="text-charcoal/50">Tanpa bukti transfer.</p>@endunless
+                    </div>
+                </div>
+                @endif
+
+                @if ($x->status === \App\Models\KonfirmasiPembayaran::MENUNGGU)
+                    <div class="flex flex-wrap items-start gap-3">
+                        <form method="POST" action="{{ route('admin.pemesanan.konfirmasi.terima', [$p, $x]) }}" onsubmit="return confirm('Terima konfirmasi ini dan catat sebagai pembayaran?')">@csrf
+                            <button type="submit" class="btn btn-p btn-sm">✓ Terima</button>
+                        </form>
+                        <details class="min-w-[16rem] flex-1" @if ($tolakBuka) open data-terbuka="ya" @endif>
+                            <summary class="btn btn-r btn-sm list-none cursor-pointer">✕ Tolak</summary>
+                            <form method="POST" action="{{ route('admin.pemesanan.konfirmasi.tolak', [$p, $x]) }}" class="mt-3 space-y-2">@csrf
+                                <input type="hidden" name="_konf" value="{{ $x->id }}">
+                                <label for="alasan_tolak_{{ $x->id }}" class="lbl">Alasan penolakan <span class="text-red-600">*</span> <span class="text-charcoal/40 font-normal">(dilihat pelanggan)</span></label>
+                                <textarea id="alasan_tolak_{{ $x->id }}" name="alasan_tolak" rows="2" maxlength="255" class="inp resize-none {{ $tolakBuka ? '!border-red-400' : '' }}" placeholder="Contoh: Nominal pada bukti tidak sesuai" required>{{ $tolakBuka ? old('alasan_tolak') : '' }}</textarea>
+                                <button type="submit" class="btn btn-p btn-sm !bg-red-700">Tolak Konfirmasi</button>
+                            </form>
+                        </details>
+                    </div>
+                @elseif ($x->status === \App\Models\KonfirmasiPembayaran::DITOLAK)
+                    <div class="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800">
+                        <p class="font-semibold">Ditolak{{ $x->verifikator ? ' oleh ' . $x->verifikator->nama : '' }}{{ $x->diverifikasi_pada ? ' · ' . tgl($x->diverifikasi_pada) : '' }}</p>
+                        <p class="mt-0.5 whitespace-pre-line">Alasan: {{ $x->alasan_tolak ?: '-' }}</p>
+                    </div>
+                @else
+                    <p class="rounded-xl bg-green-50 border border-green-200 px-4 py-2.5 text-xs text-green-800">Diterima{{ $x->verifikator ? ' oleh ' . $x->verifikator->nama : '' }}{{ $x->diverifikasi_pada ? ' · ' . tgl($x->diverifikasi_pada) : '' }} · sudah tercatat di Riwayat Pembayaran.</p>
+                @endif
+            </li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
+
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Riwayat Pembayaran</h2></div>
         @if ($p->pembayaran->isEmpty())<p class="p-6 text-sm text-charcoal/50">Belum ada pembayaran.</p>@else
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Metode</th><th class="text-right">Nominal</th><th>Bukti</th><th></th></tr></thead><tbody>

@@ -30,7 +30,7 @@ class PemesananController extends Controller
     public function show(Pemesanan $pemesanan)
     {
         return view('admin.pemesanan.show', [
-            'p' => $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin'),
+            'p' => $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin', 'konfirmasiPembayaran.pelanggan'),
             'layananAktif' => Layanan::aktif()->orderBy('kategori', 'desc')->orderBy('nama')->get(),
         ]);
     }
@@ -77,22 +77,56 @@ class PemesananController extends Controller
             'tanggal_bayar' => 'required|date',
             'bukti_transaksi' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
             'catatan' => 'nullable|string|max:255',
+            // Opsional: kanal dan referensi hanya bermakna untuk Transfer (tunai tidak punya keduanya).
+            'kanal' => ['nullable', Rule::in(Pembayaran::KANAL)],
+            'referensi' => ['nullable', 'string', 'max:60', 'regex:/^[A-Za-z0-9 .\/_-]+$/'],
         ], $this->pesanBukti());
+        if ($d['metode_bayar'] === 'Tunai') {
+            $d['kanal'] = null;
+            $d['referensi'] = null;
+        }
         $sisa = $pemesanan->sisa();
         if ($sisa <= 0) return back()->withErrors(['nominal' => 'Pemesanan ini sudah lunas.']);
         if ($d['nominal'] > $sisa) return back()->withInput()->withErrors(['nominal' => 'Nominal melebihi sisa tagihan (' . rupiah($sisa) . ').']);
 
-        $d['bukti_transaksi'] = $request->hasFile('bukti_transaksi') ? $request->file('bukti_transaksi')->store('bukti-pembayaran', 'local') : null;
-
+        $bukti = $request->file('bukti_transaksi');   // null bila tidak diunggah
+        unset($d['bukti_transaksi']);
         $d['admin_id'] = $request->user()->id;
+        $path = null;
 
-        DB::transaction(function () use ($request, $pemesanan, $d) {
-            $baru = $pemesanan->pembayaran()->create($d);
-            $pemesanan->refreshPembayaran();
-            $this->catat($request, $baru, RiwayatPembayaran::DICATAT, null, $this->potret($baru), null);
-        });
-        return back()->with('ok', 'Pembayaran dicatat. Status: ' . $pemesanan->status_pembayaran . '.'
-            . ($pemesanan->wasChanged('status_pemesanan') ? ' Pesanan otomatis dikonfirmasi karena DP sudah terpenuhi.' : ''));
+        try {
+            $p = DB::transaction(function () use ($request, $pemesanan, $d, $bukti, &$path) {
+                // Kunci baris pesanan lalu cek ulang. Pemeriksaan di atas berjalan sebelum kunci, jadi dua pembayaran bersamaan
+                // (catatan admin dan penerimaan konfirmasi pelanggan, misalnya) bisa sama-sama lolos dan melebihi tagihan.
+                $p = Pemesanan::whereKey($pemesanan->id)->lockForUpdate()->firstOrFail();
+                if ($p->status_pemesanan === 'Dibatalkan') {
+                    throw ValidationException::withMessages(['pembayaran' => 'Pesanan ini sudah dibatalkan sehingga tidak dapat menerima pembayaran baru.']);
+                }
+                $sisa = $p->sisa();
+                if ($sisa <= 0) {
+                    throw ValidationException::withMessages(['nominal' => 'Pemesanan ini sudah lunas.']);
+                }
+                if ((int) $d['nominal'] > $sisa) {
+                    throw ValidationException::withMessages(['nominal' => 'Nominal melebihi sisa tagihan (' . rupiah($sisa) . ').']);
+                }
+
+                $path = $bukti?->store('bukti-pembayaran', 'local');
+                $baru = $p->pembayaran()->create($d + ['bukti_transaksi' => $path]);
+                $p->refreshPembayaran();
+                $this->catat($request, $baru, RiwayatPembayaran::DICATAT, null, $this->potret($baru), null);
+
+                return $p;
+            });
+        } catch (\Throwable $e) {
+            // Transaksi gagal setelah file tersimpan: jangan tinggalkan file yatim.
+            if ($path) {
+                Storage::disk('local')->delete($path);
+            }
+            throw $e;
+        }
+
+        return back()->with('ok', 'Pembayaran dicatat. Status: ' . $p->status_pembayaran . '.'
+            . ($p->wasChanged('status_pemesanan') ? ' Pesanan otomatis dikonfirmasi karena DP sudah terpenuhi.' : ''));
     }
 
     /** Koreksi pembayaran (jenis, metode, nominal, tanggal, bukti, catatan); status pembayaran dihitung ulang. */
@@ -107,6 +141,8 @@ class PemesananController extends Controller
             'bukti_transaksi' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
             'catatan' => 'nullable|string|max:255',
             'hapus_bukti' => 'nullable|boolean',
+            'kanal' => ['nullable', Rule::in(Pembayaran::KANAL)],
+            'referensi' => ['nullable', 'string', 'max:60', 'regex:/^[A-Za-z0-9 .\/_-]+$/'],
             'alasan_pembayaran' => 'required|string|max:255',
         ], $this->pesanBukti() + ['alasan_pembayaran.required' => 'Alasan koreksi pembayaran wajib diisi.']);
 
@@ -138,7 +174,7 @@ class PemesananController extends Controller
                 'jenis_pembayaran' => $d['jenis_pembayaran'], 'metode_bayar' => $d['metode_bayar'],
                 'nominal' => $d['nominal'], 'tanggal_bayar' => $d['tanggal_bayar'],
                 'catatan' => $d['catatan'] ?? null, 'bukti_transaksi' => $bukti,
-            ]);
+            ] + ($d['metode_bayar'] === 'Tunai' ? ['kanal' => null, 'referensi' => null] : array_intersect_key($d, ['kanal' => 1, 'referensi' => 1]))); // Tunai tidak punya kanal/referensi: jaga konsistensi bila dikoreksi dari Transfer; untuk Transfer, hanya kolom yang dikirim yang berubah
             $pemesanan->refreshPembayaran();
             $this->catat($request, $pembayaran, RiwayatPembayaran::DIUBAH, $lama, $this->potret($pembayaran->refresh()), $d['alasan_pembayaran']);
         });
@@ -192,6 +228,7 @@ class PemesananController extends Controller
             'jenis_pembayaran' => $b->jenis_pembayaran, 'metode_bayar' => $b->metode_bayar,
             'nominal' => (int) $b->nominal, 'tanggal_bayar' => $b->tanggal_bayar->toDateString(),
             'bukti_transaksi' => $b->bukti_transaksi, 'catatan' => $b->catatan,
+            'kanal' => $b->kanal, 'referensi' => $b->referensi,
         ];
     }
 
@@ -211,6 +248,9 @@ class PemesananController extends Controller
             'bukti_transaksi.mimes' => 'Format bukti harus JPG, PNG, atau WEBP.',
             'bukti_transaksi.max' => 'Ukuran bukti maksimal 4 MB.',
             'bukti_transaksi.uploaded' => 'Bukti gagal diunggah. Pastikan ukurannya maksimal 4 MB.',
+            'kanal.in' => 'Kanal pembayaran tidak dikenal.',
+            'referensi.max' => 'Nomor referensi maksimal 60 karakter.',
+            'referensi.regex' => 'Nomor referensi hanya boleh berisi huruf, angka, spasi, dan tanda . / _ -',
         ];
     }
 
