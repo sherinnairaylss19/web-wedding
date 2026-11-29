@@ -1,4 +1,5 @@
-{{-- Kartu satu pesanan di halaman Akun Saya. Variabel: $p (Pemesanan dengan klien, detail.layanan, testimoni). --}}
+{{-- Kartu satu pesanan di halaman Akun Saya. Variabel: $p (Pemesanan dengan klien, detail.layanan, testimoni) dan
+     $layakTestimoni (bool, dari KelayakanTestimoniService: Selesai, belum punya testimoni, milik akun, tidak terhapus). --}}
 <article class="card p-5 sm:p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -66,8 +67,12 @@
         <a href="{{ $p->waUrl() }}" target="_blank" rel="noopener" class="btn btn-p btn-sm">💬 Konsultasi WhatsApp</a>
         @if ($p->testimoni)
             <span class="inline-flex items-center gap-2 text-xs text-charcoal/60">Testimoni: <x-badge :t="$p->testimoni->status_tampil" /></span>
-        @else
-            <a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-o btn-sm">✍️ Tulis Testimoni</a>
+        @elseif ($layakTestimoni ?? false)
+            <a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-p btn-sm border border-gold/40">✍️ Beri Testimoni</a>
         @endif
     </div>
+    {{-- Arti status testimoni bagi pelanggan (Menunggu / Tampil / Disembunyikan). --}}
+    @if ($p->testimoni)
+        <p class="mt-3 text-xs text-charcoal/60 leading-relaxed">{{ $p->testimoni->keteranganPelanggan() }}</p>
+    @endif
 </article>

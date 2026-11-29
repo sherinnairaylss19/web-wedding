@@ -43,6 +43,8 @@ class Pemesanan extends Model
     public function detail()     { return $this->hasMany(DetailPemesanan::class); }
     public function pembayaran() { return $this->hasMany(Pembayaran::class)->orderBy('tanggal_bayar'); }
     public function reschedule() { return $this->hasMany(RiwayatReschedule::class)->latest(); }
+    /** Pengajuan reschedule dari pelanggan (terbaru dulu); beda dari reschedule() yang mencatat perubahan yang sudah diterapkan admin. */
+    public function pengajuanReschedule() { return $this->hasMany(PengajuanReschedule::class)->latest('id'); }
     public function riwayatRincian() { return $this->hasMany(RiwayatRincian::class)->latest(); }
     public function riwayatPembayaran() { return $this->hasMany(RiwayatPembayaran::class)->latest(); }
     public function pengembalian() { return $this->hasMany(Pengembalian::class)->latest('tanggal_pengembalian'); }
@@ -59,6 +61,17 @@ class Pemesanan extends Model
     public const STATUS_AKTIF = ['Menunggu Konfirmasi', 'Dikonfirmasi'];
 
     public function scopeAktif($q) { return $q->whereIn('status_pemesanan', self::STATUS_AKTIF); }
+
+    /** Status pesanan yang boleh diberi testimoni (aturan lengkap: App\Services\KelayakanTestimoniService). */
+    public const STATUS_LAYAK_TESTIMONI = ['Selesai'];
+
+    public function statusLayakTestimoni(): bool { return in_array($this->status_pemesanan, self::STATUS_LAYAK_TESTIMONI, true); }
+
+    /** Pesanan yang statusnya layak dan belum punya testimoni (kepemilikan dibatasi lewat relasi akun, mis. $pelanggan->pemesanan()). */
+    public function scopeLayakTestimoni($q)
+    {
+        return $q->whereIn('status_pemesanan', self::STATUS_LAYAK_TESTIMONI)->whereDoesntHave('testimoni');
+    }
 
     /** Pesanan pada tanggal acara tertentu (kolom bertipe date, jadi dibandingkan dengan whereDate). */
     public function scopePadaTanggal($q, $tgl) { return $q->whereDate('tanggal_acara', \Illuminate\Support\Carbon::parse($tgl)->toDateString()); }

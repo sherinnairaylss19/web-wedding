@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePemesananRequest;
 use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, WhatsAppService};
+use App\Services\{AturanPemesananService, KelayakanTestimoniService, PengajuanRescheduleService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -131,10 +131,14 @@ class PemesananController extends Controller
      * Hanya pesanan dengan pelanggan_id = akun yang login yang pernah ditampilkan; pesanan akun lain dan pesanan lama
      * tanpa akun (pelanggan_id kosong) tidak ikut.
      */
-    public function cek(Request $request)
+    public function cek(Request $request, KelayakanTestimoniService $kelayakan)
     {
+        $pelanggan = $request->user('pelanggan');
+
         return view('client.cek', [
-            'pesanan' => $request->user('pelanggan')->pemesanan()->with('detail.layanan')->orderByDesc('id')->get(),
+            'pesanan' => $pelanggan->pemesanan()->with('detail.layanan')->orderByDesc('id')->get(),
+            // Tombol "Beri Testimoni" hanya untuk pesanan yang layak (Selesai, belum punya testimoni, milik akun ini).
+            'idLayakTestimoni' => $kelayakan->idPesananLayak($pelanggan),
         ]);
     }
 
@@ -158,13 +162,22 @@ class PemesananController extends Controller
      * lewat perbedaan 403/404. Halaman ini hanya MENAMPILKAN data; perubahan pesanan dikonsultasikan lewat WhatsApp.
      * Parameter berupa kode mentah (bukan route model binding) agar middleware login selalu berjalan lebih dulu.
      */
-    public function status(Request $request, string $pemesanan)
+    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan)
     {
-        $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian')
+        $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian', 'konfirmasiPembayaran', 'pengajuanReschedule')
             ->where('kode', strtoupper(trim($pemesanan)))->first();
-        abort_unless($p && $p->milikPelanggan($request->user('pelanggan')->id), 403);
+        $pelangganId = $request->user('pelanggan')->id;
+        abort_unless($p && $p->milikPelanggan($pelangganId), 403);
 
-        return view('client.status', ['p' => $p]);
+        return view('client.status', [
+            'p' => $p,
+            // Tombol "Beri Testimoni" memakai aturan kelayakan yang sama dengan form dan penyimpanan testimoni.
+            'layakTestimoni' => $kelayakan->layak($p, $pelangganId),
+            // Ajukan Reschedule: null = layak (form tampil); teks = alasan belum/tidak bisa (ditampilkan sebagai penjelasan).
+            'alasanTidakBisaReschedule' => $rescheduleService->alasanTidakBisa($p),
+            // Jendela tanggal baru (H-30..H-90, WIB) untuk membatasi kolom tanggal; server tetap memvalidasi ulang.
+            'jendelaReschedule' => $aturan->jendela(),
+        ]);
     }
 
     /** UC-03: ringkasan + tombol konsultasi WhatsApp. Hanya untuk pemilik pesanan (akun yang membuatnya). */

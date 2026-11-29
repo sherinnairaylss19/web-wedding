@@ -28,7 +28,7 @@
             <div class="h-px bg-gradient-to-r from-gold/60 to-transparent mt-2 mb-5"></div>
             <ul class="space-y-4">
                 @foreach ($pesanan as $p)
-                    <li>
+                    <li class="space-y-2">
                         <a href="{{ route('pemesanan.status', $p) }}" class="card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-gold transition">
                             <div class="min-w-0">
                                 <p class="font-mono font-semibold text-burgundy">{{ $p->kode }}</p>
@@ -40,6 +40,10 @@
                                 <span class="text-sm font-medium text-burgundy">{{ rupiah($p->total_biaya) }}</span>
                             </div>
                         </a>
+                        {{-- Di luar tautan kartu agar tidak ada tautan di dalam tautan. Hanya untuk pesanan yang layak diberi testimoni. --}}
+                        @if (in_array($p->id, $idLayakTestimoni, true))
+                            <div class="text-right"><a href="{{ route('testimoni', ['kode' => $p->kode]) }}" class="btn btn-p btn-sm border border-gold/40">✍️ Beri Testimoni</a></div>
+                        @endif
                     </li>
                 @endforeach
             </ul>

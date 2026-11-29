@@ -73,7 +73,7 @@
                 <h2 class="font-serif text-xl text-burgundy">Pemesanan Aktif</h2>
                 <div class="h-px bg-gradient-to-r from-gold/60 to-transparent mt-2 mb-5"></div>
                 <div class="space-y-5">
-                    @foreach ($aktif as $p)@include('pelanggan._pesanan', ['p' => $p])@endforeach
+                    @foreach ($aktif as $p)@include('pelanggan._pesanan', ['p' => $p, 'layakTestimoni' => in_array($p->id, $idLayakTestimoni, true)])@endforeach
                 </div>
             </div>
         @endif
@@ -83,7 +83,7 @@
                 <h2 class="font-serif text-xl text-burgundy">Riwayat Pesanan</h2>
                 <div class="h-px bg-gradient-to-r from-gold/60 to-transparent mt-2 mb-5"></div>
                 <div class="space-y-5">
-                    @foreach ($riwayat as $p)@include('pelanggan._pesanan', ['p' => $p])@endforeach
+                    @foreach ($riwayat as $p)@include('pelanggan._pesanan', ['p' => $p, 'layakTestimoni' => in_array($p->id, $idLayakTestimoni, true)])@endforeach
                 </div>
             </div>
         @endif

@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Pemesanan;
+use App\Services\KelayakanTestimoniService;
 use Illuminate\Http\Request;
 
 /** Halaman "Akun Saya": profil, pemesanan aktif, dan riwayat pesanan milik pelanggan yang sedang login. */
 class AkunController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, KelayakanTestimoniService $kelayakan)
     {
         $pelanggan = $request->user('pelanggan');
 
@@ -19,6 +20,8 @@ class AkunController extends Controller
 
         return view('pelanggan.akun', [
             'pelanggan' => $pelanggan,
+            // Tombol "Beri Testimoni" hanya untuk pesanan yang layak (Selesai, belum punya testimoni, milik akun ini).
+            'idLayakTestimoni' => $kelayakan->idPesananLayak($pelanggan),
             'aktif' => $aktif->values(),
             'riwayat' => $riwayat->values(),
             // Satu akun = satu pemesanan aktif: selama masih ada yang aktif, pemesanan baru belum bisa dibuat.

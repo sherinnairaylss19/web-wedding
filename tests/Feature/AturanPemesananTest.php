@@ -363,6 +363,11 @@ class AturanPemesananTest extends TestCase
         $this->actingAs($lain, 'pelanggan')->post('/testimoni', $isi)->assertSessionHasErrors('kode');
         $this->assertDatabaseCount('testimoni', 0);
 
+        // Pemilik pun belum boleh selama pesanan belum Selesai (aturan: KelayakanTestimoniService).
+        $this->actingAs($pel, 'pelanggan')->post('/testimoni', $isi)->assertSessionHasErrors('kode');
+        $this->assertDatabaseCount('testimoni', 0);
+
+        $p->update(['status_pemesanan' => 'Selesai']);
         $this->actingAs($pel, 'pelanggan')->post('/testimoni', $isi)->assertSessionHasNoErrors();
         $t = Testimoni::firstOrFail();
         $this->assertEquals($pel->id, $t->pelanggan_id);
@@ -370,20 +375,21 @@ class AturanPemesananTest extends TestCase
         $this->assertSame(1, $pel->testimoni()->count());
     }
 
-    public function test_pesanan_lama_tanpa_akun_tetap_bisa_diberi_testimoni(): void
+    public function test_pesanan_lama_tanpa_akun_tidak_bisa_diberi_testimoni_baru(): void
     {
-        // Pesanan dari sebelum wajib login: pelanggan_id NULL (tidak bisa lagi dibuat lewat form, jadi dibuat langsung).
+        // Pesanan dari sebelum wajib login: pelanggan_id NULL. Tidak dimiliki siapa pun, jadi tidak layak diberi testimoni
+        // baru (walau berstatus Selesai). Testimoni lama yang sudah ada tetap utuh (lihat KelayakanTestimoniTest).
         $k = Klien::create(['nama' => 'Klien Lama', 'no_hp' => '0813-0000-1111']);
         $p = Pemesanan::create([
             'kode' => 'IKG-2026-901', 'klien_id' => $k->id, 'tanggal_acara' => $this->hari(45),
-            'lokasi_acara' => 'Gedung Lama', 'total_biaya' => 1000,
+            'lokasi_acara' => 'Gedung Lama', 'total_biaya' => 1000, 'status_pemesanan' => 'Selesai',
         ]);
         $this->assertNull($p->fresh()->pelanggan_id);
 
         $this->actingAs($this->pelanggan(), 'pelanggan')
             ->post('/testimoni', ['kode' => $p->kode, 'rating' => 4, 'isi' => 'Dekorasinya bagus sekali, rapi.'])
-            ->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('testimoni', 1);
+            ->assertSessionHasErrors(['kode' => \App\Services\KelayakanTestimoniService::PESAN_TIDAK_DITEMUKAN]);
+        $this->assertDatabaseCount('testimoni', 0);
     }
 
     public function test_konfirmasi_pembayaran_menunggu_tidak_dihitung_sebagai_pembayaran(): void
