@@ -47,6 +47,10 @@ return [
         'h_maks' => (int) env('IKES_H_MAKS', 90),
         // 1 akun pelanggan = 1 pemesanan aktif (Menunggu Konfirmasi / Dikonfirmasi) pada satu waktu.
         'satu_pemesanan_aktif' => (bool) env('IKES_SATU_PEMESANAN_AKTIF', true),
+        // Pengajuan reschedule oleh pelanggan: tanggal acara saat ini harus masih paling cepat N hari lagi (WIB); lebih dekat
+        // dari itu jadwal dianggap terkunci dan perubahan dibicarakan lewat WhatsApp. Bawaan mengikuti h_min. Tanggal baru
+        // yang diminta harus berada di jendela H-h_min..H-h_maks, sama seperti saat memesan.
+        'reschedule_h_min' => (int) env('IKES_RESCHEDULE_H_MIN', env('IKES_H_MIN', 30)),
     ],
 
     // Nomor WhatsApp. cek_aktif=true menolak nomor yang DIPASTIKAN tidak terdaftar di WhatsApp (butuh FONNTE_TOKEN dan

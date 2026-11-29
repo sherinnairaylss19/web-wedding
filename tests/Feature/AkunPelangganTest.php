@@ -239,7 +239,10 @@ class AkunPelangganTest extends TestCase
         $this->get('/akun')->assertOk()
             ->assertSee(route('pemesanan.cek'), false)
             ->assertSee(route('testimoni.kirim'), false)
-            ->assertSee(route('testimoni', ['kode' => $p->kode]), false)
+            // Pesanan ini masih aktif (belum Selesai), jadi belum layak: tidak ada tombol "Beri Testimoni" untuknya
+            // (tombol per pesanan diuji di TestimoniPesananLayakTest).
+            ->assertDontSee(route('testimoni', ['kode' => $p->kode]), false)
+            ->assertDontSee('Beri Testimoni')
             ->assertSee(route('pemesanan.status', $p), false)   // tautan langsung ke status (otorisasi lewat login + kepemilikan)
             ->assertDontSee('signature=', false);
     }

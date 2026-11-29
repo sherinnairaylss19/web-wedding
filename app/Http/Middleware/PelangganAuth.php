@@ -33,6 +33,8 @@ class PelangganAuth
             $request->isMethod('get') => $request->fullUrl(),
             $request->routeIs('pemesanan.store') => route('pemesanan.create'),
             $request->routeIs('pemesanan.cek.proses') => route('pemesanan.cek'),
+            // Kirim konfirmasi pembayaran tidak bisa diulang oleh redirect: kembali ke halaman status pesanannya.
+            $request->routeIs('pemesanan.konfirmasi.store', 'pemesanan.reschedule.store') => route('pemesanan.status', ['pemesanan' => (string) $request->route('pemesanan')]),
             $request->routeIs('testimoni.store') => route('testimoni.kirim'),
             default => null,
         };
@@ -42,6 +44,8 @@ class PelangganAuth
 
         $info = match (true) {
             $request->routeIs('pemesanan.create', 'pemesanan.store') => 'Silakan login atau daftar terlebih dahulu untuk memesan.',
+            $request->routeIs('pemesanan.konfirmasi.*') => 'Silakan login untuk mengirim konfirmasi pembayaran.',
+            $request->routeIs('pemesanan.reschedule.*') => 'Silakan login untuk mengajukan reschedule.',
             $request->routeIs('pemesanan.*') => 'Silakan login untuk melihat pesanan Anda.',
             $request->routeIs('akun*') => 'Silakan login untuk membuka akun Anda.',
             default => 'Silakan login terlebih dahulu untuk mengirim testimoni.',

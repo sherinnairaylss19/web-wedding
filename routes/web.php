@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AkunController;
+use App\Http\Controllers\KonfirmasiPembayaranController;
 use App\Http\Controllers\PemesananController;
+use App\Http\Controllers\PengajuanRescheduleController;
 use App\Http\Controllers\PetaController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\TestimoniController;
@@ -35,6 +37,16 @@ Route::middleware('pelanggan')->group(function () {
     Route::get('/cek-pesanan', [PemesananController::class, 'cek'])->name('pemesanan.cek');
     Route::post('/cek-pesanan', [PemesananController::class, 'cekProses'])->middleware('throttle:10,1')->name('pemesanan.cek.proses');
     Route::get('/cek-pesanan/{pemesanan}', [PemesananController::class, 'status'])->name('pemesanan.status');
+
+    // Kirim konfirmasi pembayaran (bukti transfer) untuk pesanan milik sendiri. Kode mentah, bukan route model binding, dengan
+    // alasan yang sama seperti rute status di atas; kepemilikan dicek di StoreKonfirmasiPembayaranRequest::authorize().
+    Route::post('/cek-pesanan/{pemesanan}/konfirmasi-pembayaran', [KonfirmasiPembayaranController::class, 'store'])
+        ->middleware('throttle:10,1')->name('pemesanan.konfirmasi.store');
+
+    // Ajukan reschedule (permintaan pindah tanggal acara) untuk pesanan milik sendiri; kode mentah dengan alasan yang sama.
+    // Kepemilikan dicek di StorePengajuanRescheduleRequest::authorize(). Tanggal acara baru berubah bila admin menyetujui.
+    Route::post('/cek-pesanan/{pemesanan}/ajukan-reschedule', [PengajuanRescheduleController::class, 'store'])
+        ->middleware('throttle:10,1')->name('pemesanan.reschedule.store');
 });
 // Ringkasan berisi data pribadi: tautan harus bertanda tangan (dicek lebih dulu agar tautan rusak langsung 403), lalu pemiliknya harus login.
 Route::get('/pemesanan/{pemesanan}', [PemesananController::class, 'ringkasan'])->middleware(['signed', 'pelanggan'])->name('pemesanan.ringkasan');
@@ -74,6 +86,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('pemesanan/{pemesanan}/pembayaran/{pembayaran}', [Admin\PemesananController::class, 'ubahPembayaran'])->name('pemesanan.pembayaran.update');
         Route::delete('pemesanan/{pemesanan}/pembayaran/{pembayaran}', [Admin\PemesananController::class, 'hapusPembayaran'])->name('pemesanan.pembayaran.destroy');
         Route::get('pembayaran/{pembayaran}/bukti', [Admin\PemesananController::class, 'bukti'])->name('pembayaran.bukti');
+        // Verifikasi konfirmasi pembayaran dari pelanggan: terima (jadi catatan pembayaran) atau tolak (dengan alasan).
+        Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/terima', [Admin\KonfirmasiPembayaranController::class, 'terima'])->name('pemesanan.konfirmasi.terima');
+        Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/tolak', [Admin\KonfirmasiPembayaranController::class, 'tolak'])->name('pemesanan.konfirmasi.tolak');
+        Route::get('konfirmasi-pembayaran/{konfirmasi}/bukti', [Admin\KonfirmasiPembayaranController::class, 'bukti'])->name('konfirmasi.bukti');
         Route::post('pemesanan/{pemesanan}/pengembalian', [Admin\PemesananController::class, 'pengembalian'])->name('pemesanan.pengembalian');
         Route::put('pemesanan/{pemesanan}/rincian', [Admin\PemesananController::class, 'ubahRincian'])->name('pemesanan.rincian');
         Route::post('pemesanan/{pemesanan}/reschedule', [Admin\PemesananController::class, 'reschedule'])->name('pemesanan.reschedule');
