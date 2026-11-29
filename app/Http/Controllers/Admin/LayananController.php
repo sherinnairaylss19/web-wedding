@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
-/** UC-07: tambah, ubah, hapus layanan. */
+/** UC-07: tambah, ubah, hapus layanan (termasuk benefit layanan dan fleksibilitas harga). */
 class LayananController extends Controller
 {
     private function rules(): array
@@ -19,6 +19,10 @@ class LayananController extends Controller
             'deskripsi' => 'required|string|max:1000',
             'harga' => 'required|integer|min:1',
             'satuan' => 'nullable|string|max:30',
+            'tipe_harga' => ['nullable', Rule::in(array_keys(Layanan::TIPE_HARGA))],
+            'catatan_harga' => 'nullable|string|max:255',
+            'benefit' => 'nullable|array|max:' . Layanan::MAKS_BENEFIT,
+            'benefit.*' => 'nullable|string|max:' . Layanan::MAKS_PANJANG_BENEFIT,
             'label' => 'nullable|string|max:40',
             'unggulan' => 'nullable|boolean',
             'urutan' => 'nullable|integer|min:0|max:65535',
@@ -30,6 +34,11 @@ class LayananController extends Controller
     private function normalisasi(Request $request, array $d): array
     {
         $d['satuan'] = $d['satuan'] ?? '';
+        // Jenis harga kosong = harga tetap (perilaku semua layanan lama); catatan kosong disimpan sebagai null.
+        $d['tipe_harga'] = $d['tipe_harga'] ?? Layanan::HARGA_TETAP;
+        $d['catatan_harga'] = isset($d['catatan_harga']) && trim($d['catatan_harga']) !== '' ? trim($d['catatan_harga']) : null;
+        // Baris benefit kosong dan duplikat dibuang; tidak ada benefit sama sekali = null.
+        $d['benefit'] = Layanan::bersihkanBenefit($d['benefit'] ?? null);
         $d['unggulan'] = $request->boolean('unggulan');
         $d['urutan'] = (int) ($d['urutan'] ?? 0);
         return $d;

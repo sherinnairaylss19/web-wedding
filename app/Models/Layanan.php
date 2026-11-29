@@ -8,10 +8,23 @@ class Layanan extends Model
 {
     protected $table = 'layanan';
     protected $guarded = [];
-    protected $casts = ['aktif' => 'boolean', 'unggulan' => 'boolean', 'urutan' => 'integer'];
+    protected $casts = ['aktif' => 'boolean', 'unggulan' => 'boolean', 'urutan' => 'integer', 'benefit' => 'array'];
 
     /** Jumlah maksimum layanan unggulan yang tampil di beranda (sesuai grid 4 kolom). */
     public const MAKS_UNGGULAN = 4;
+
+    /** Batas jumlah poin benefit per layanan dan panjang tiap poin (dipakai validasi admin). */
+    public const MAKS_BENEFIT = 20;
+    public const MAKS_PANJANG_BENEFIT = 150;
+
+    public const HARGA_TETAP = 'tetap';
+    public const HARGA_MULAI_DARI = 'mulai_dari';
+
+    /** Jenis harga yang tersedia: kunci disimpan di database, nilai adalah label untuk admin. */
+    public const TIPE_HARGA = [
+        self::HARGA_TETAP => 'Harga tetap',
+        self::HARGA_MULAI_DARI => 'Harga mulai dari (bisa disesuaikan)',
+    ];
 
     /** Hanya layanan yang tampil di katalog publik dan boleh dipesan. Riwayat pesanan lama tetap memakai relasi biasa. */
     public function scopeAktif($q) { return $q->where('aktif', true); }
@@ -21,6 +34,51 @@ class Layanan extends Model
 
     /** Urutan tampil buatan admin (angka kecil dulu); seri sama diurutkan menurut id agar hasilnya selalu stabil. */
     public function scopeUrut($q) { return $q->orderBy('urutan')->orderBy('id'); }
+
+    /**
+     * Rapikan input benefit dari form: pangkas spasi, buang baris kosong dan duplikat (tanpa membedakan huruf besar/kecil),
+     * lalu susun ulang indeksnya. Hasil kosong dikembalikan sebagai null agar kolom JSON tidak berisi array kosong.
+     */
+    public static function bersihkanBenefit(?array $poin): ?array
+    {
+        $bersih = [];
+        foreach ($poin ?? [] as $p) {
+            if (!is_string($p)) continue;
+            $p = trim(preg_replace('/\s+/u', ' ', $p));
+            if ($p === '') continue;
+            $kunci = mb_strtolower($p);
+            if (!isset($bersih[$kunci])) $bersih[$kunci] = $p;
+        }
+        return $bersih ? array_values($bersih) : null;
+    }
+
+    /** Daftar benefit yang aman dipakai di view: selalu array berindeks 0.. (kosong bila belum diisi). */
+    public function getDaftarBenefitAttribute(): array
+    {
+        return self::bersihkanBenefit($this->benefit) ?? [];
+    }
+
+    /** Apakah harga ini bersifat "mulai dari" (starting price). */
+    public function getHargaMulaiDariAttribute(): bool
+    {
+        return $this->tipe_harga === self::HARGA_MULAI_DARI;
+    }
+
+    /** Label jenis harga untuk tampilan admin. */
+    public function getTipeHargaLabelAttribute(): string
+    {
+        return self::TIPE_HARGA[$this->tipe_harga] ?? self::TIPE_HARGA[self::HARGA_TETAP];
+    }
+
+    /**
+     * Teks harga siap tampil, mis. "Mulai dari Rp 85.000 / pax" atau "Rp 15.000.000".
+     * Hanya presentasi: perhitungan pesanan dan invoice tetap memakai kolom numerik `harga`.
+     */
+    public function getLabelHargaAttribute(): string
+    {
+        $teks = rupiah($this->harga) . ($this->satuan ? ' ' . trim($this->satuan) : '');
+        return $this->harga_mulai_dari ? 'Mulai dari ' . $teks : $teks;
+    }
 
     /** URL foto: URL penuh, id Unsplash (data contoh), atau berkas di storage/public. */
     public function getFotoUrlAttribute(): ?string

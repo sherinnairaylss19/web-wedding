@@ -170,6 +170,88 @@ class LayananTest extends TestCase
         $this->assertDatabaseCount('layanan', 1);
     }
 
+    public function test_layanan_lama_tanpa_benefit_dan_jenis_harga_tetap_valid(): void
+    {
+        $l = Layanan::create($this->valid(['satuan' => '/ porsi']));
+        $l = $l->fresh();
+
+        $this->assertNull($l->benefit);
+        $this->assertSame([], $l->daftar_benefit);
+        $this->assertSame('tetap', $l->tipe_harga);               // default kolom dari migrasi
+        $this->assertFalse($l->harga_mulai_dari);
+        $this->assertNull($l->catatan_harga);
+        $this->assertSame(rupiah(1500000) . ' / porsi', $l->label_harga);
+
+        $this->actingAs($this->admin())->get('/admin/layanan')->assertOk()->assertSee('Paket Uji');
+    }
+
+    public function test_admin_menyimpan_benefit_dan_fleksibilitas_harga_saat_tambah(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid([
+            'satuan' => '/pax',
+            'tipe_harga' => 'mulai_dari',
+            'catatan_harga' => '  Bisa disesuaikan jumlah tamu & menu  ',
+            'benefit' => ['Dekorasi pelaminan 6 meter', '  MC &   Sound system  ', '', 'dekorasi pelaminan 6 METER', null, 'Foto & video'],
+        ]))->assertRedirect('/admin/layanan')->assertSessionHasNoErrors()->assertSessionHas('ok');
+
+        $l = Layanan::firstOrFail();
+        $this->assertSame(['Dekorasi pelaminan 6 meter', 'MC & Sound system', 'Foto & video'], $l->benefit);   // dirapikan, duplikat & kosong dibuang
+        $this->assertSame(['Dekorasi pelaminan 6 meter', 'MC & Sound system', 'Foto & video'], $l->daftar_benefit);
+        $this->assertSame('mulai_dari', $l->tipe_harga);
+        $this->assertTrue($l->harga_mulai_dari);
+        $this->assertSame('Bisa disesuaikan jumlah tamu & menu', $l->catatan_harga);
+        $this->assertSame('Mulai dari ' . rupiah(1500000) . ' /pax', $l->label_harga);
+        $this->assertSame(1500000, (int) $l->harga);                // angka dasar untuk pesanan & invoice tidak berubah
+
+        $this->get('/admin/layanan')->assertOk()->assertSee('3 benefit termasuk')->assertSee('Mulai dari');
+    }
+
+    public function test_admin_memperbarui_benefit_dan_fleksibilitas_harga(): void
+    {
+        $l = Layanan::create($this->valid(['benefit' => ['Lama 1', 'Lama 2'], 'tipe_harga' => 'mulai_dari', 'catatan_harga' => 'Catatan lama']));
+        $this->actingAs($this->admin());
+
+        // Ganti isi benefit, kembalikan ke harga tetap, hapus catatan
+        $this->from('/admin/layanan')->put("/admin/layanan/{$l->id}", $this->valid([
+            'benefit' => ['Baru A', 'Baru B', 'Baru C'], 'tipe_harga' => 'tetap', 'catatan_harga' => '',
+        ]))->assertRedirect('/admin/layanan')->assertSessionHasNoErrors();
+
+        $l = $l->fresh();
+        $this->assertSame(['Baru A', 'Baru B', 'Baru C'], $l->benefit);
+        $this->assertSame('tetap', $l->tipe_harga);
+        $this->assertNull($l->catatan_harga);                       // catatan kosong disimpan null
+
+        // Semua baris benefit dihapus (atau kosong): kolom kembali null, bukan array kosong
+        $this->from('/admin/layanan')->put("/admin/layanan/{$l->id}", $this->valid(['benefit' => ['', '   ']]))->assertSessionHasNoErrors();
+        $this->assertNull($l->fresh()->benefit);
+        $this->assertSame([], $l->fresh()->daftar_benefit);
+
+        // Form lama tanpa field baru sama sekali: jenis harga kembali ke 'tetap', tidak error
+        $this->from('/admin/layanan')->put("/admin/layanan/{$l->id}", $this->valid(['tipe_harga' => 'mulai_dari']))->assertSessionHasNoErrors();
+        $this->from('/admin/layanan')->put("/admin/layanan/{$l->id}", $this->valid())->assertSessionHasNoErrors();
+        $this->assertSame('tetap', $l->fresh()->tipe_harga);
+    }
+
+    public function test_validasi_benefit_dan_jenis_harga(): void
+    {
+        $this->actingAs($this->admin());
+
+        // Jenis harga di luar pilihan
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['tipe_harga' => 'diskon']))->assertSessionHasErrors('tipe_harga');
+        // Catatan harga terlalu panjang
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['catatan_harga' => str_repeat('a', 256)]))->assertSessionHasErrors('catatan_harga');
+        // Satu poin benefit terlalu panjang
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['benefit' => [str_repeat('b', Layanan::MAKS_PANJANG_BENEFIT + 1)]]))->assertSessionHasErrors('benefit.0');
+        // Terlalu banyak poin benefit
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['benefit' => array_map(fn ($i) => "Poin $i", range(1, Layanan::MAKS_BENEFIT + 1))]))->assertSessionHasErrors('benefit');
+        // Benefit harus berupa daftar, bukan teks tunggal
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['benefit' => 'bukan array']))->assertSessionHasErrors('benefit');
+
+        $this->assertDatabaseCount('layanan', 0);
+    }
+
     public function test_data_tidak_valid_kembali_ke_form_dan_tidak_disimpan(): void
     {
         $this->actingAs($this->admin());
