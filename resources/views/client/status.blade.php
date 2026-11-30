@@ -89,6 +89,9 @@
         </div>
     </div>
 
+    {{-- Checklist kesiapan acara: progress bar dan lini masa tahapan (baca-saja; dikelola tim kami). --}}
+    @include('client._lini-masa', ['kesiapan' => $kesiapan])
+
     @if ($p->pembayaran->isNotEmpty())
     <div class="card overflow-hidden">
         <div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Riwayat Pembayaran</h2></div>

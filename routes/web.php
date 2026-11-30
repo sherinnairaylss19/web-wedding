@@ -96,6 +96,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('pemesanan/{pemesanan}/invoice', [Admin\PemesananController::class, 'invoice'])->name('pemesanan.invoice');
         Route::post('pemesanan/{pemesanan}/invoice/revisi', [Admin\PemesananController::class, 'revisiInvoice'])->name('pemesanan.invoice.revisi');
 
+        // Checklist kesiapan acara (5F-2): buat tahapan bawaan, tambah, tandai selesai/belum, ubah catatan, hapus. Tahapan wajib milik pesanan di URL (404 bila bukan).
+        Route::post('pemesanan/{pemesanan}/milestone/bawaan', [Admin\MilestonePesananController::class, 'bawaan'])->name('pemesanan.milestone.bawaan');
+        Route::post('pemesanan/{pemesanan}/milestone', [Admin\MilestonePesananController::class, 'store'])->name('pemesanan.milestone.store');
+        Route::patch('pemesanan/{pemesanan}/milestone/{milestone}/selesai', [Admin\MilestonePesananController::class, 'selesai'])->name('pemesanan.milestone.selesai');
+        Route::patch('pemesanan/{pemesanan}/milestone/{milestone}/catatan', [Admin\MilestonePesananController::class, 'catatan'])->name('pemesanan.milestone.catatan');
+        Route::delete('pemesanan/{pemesanan}/milestone/{milestone}', [Admin\MilestonePesananController::class, 'destroy'])->name('pemesanan.milestone.destroy');
+
         Route::get('laporan', [Admin\LaporanController::class, 'index'])->name('laporan');
         Route::get('laporan/ekspor', [Admin\LaporanController::class, 'ekspor'])->name('laporan.ekspor');
         Route::get('laporan/pdf', [Admin\LaporanController::class, 'pdf'])->name('laporan.pdf');

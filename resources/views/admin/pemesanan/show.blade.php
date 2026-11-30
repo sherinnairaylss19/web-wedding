@@ -38,6 +38,9 @@
             <tr><td colspan="3" class="text-right font-semibold text-burgundy">Total</td><td class="text-right font-semibold text-burgundy">{{ rupiah($p->total_biaya) }}</td></tr>
         </tbody></table></div></div>
 
+    {{-- Checklist kesiapan acara (5F-2): progres + kelola tahapan. Partial: admin/pemesanan/_checklist-kesiapan.blade.php --}}
+    @include('admin.pemesanan._checklist-kesiapan')
+
     {{-- Konfirmasi pembayaran dari pelanggan (bukti transfer/VA). Belum dihitung sebagai pembayaran sampai diterima di sini.
          Galat dari KonfirmasiPembayaranService / controller memakai kunci 'konfirmasi' dan 'alasan_tolak'; keduanya ditampilkan di kartu ini. --}}
     @php

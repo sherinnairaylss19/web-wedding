@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePemesananRequest;
 use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, KelayakanTestimoniService, PengajuanRescheduleService, WhatsAppService};
+use App\Services\{AturanPemesananService, KelayakanTestimoniService, MilestonePesananService, PengajuanRescheduleService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -32,13 +32,13 @@ class PemesananController extends Controller
         ]);
     }
 
-    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa)
+    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone)
     {
         // Format, jendela tanggal H-30..H-90, dan maksimal 2 layanan berbeda sudah divalidasi di StorePemesananRequest.
         $d = $request->validated();
         $pelangganId = auth('pelanggan')->id();
 
-        $p = DB::transaction(function () use ($d, $aturan, $pelangganId) {
+        $p = DB::transaction(function () use ($d, $aturan, $pelangganId, $milestone) {
             // Urutan penting: mutex lebih dulu (pemesanan diproses satu per satu), baru aturan yang bergantung pada data.
             // Kuota dan "1 akun = 1 pemesanan aktif" dibaca dengan locking read, jadi dua pemesanan bersamaan tidak sama-sama lolos.
             $aturan->kunci();
@@ -92,6 +92,8 @@ class PemesananController extends Controller
                     'custom_request' => $b['custom_request'],
                 ]);
             }
+            // Tahapan awal checklist kesiapan acara (sesuai kategori layanan), satu transaksi dengan pesanannya.
+            $milestone->buatBawaan($p);
             return $p;
         });
 
@@ -162,7 +164,7 @@ class PemesananController extends Controller
      * lewat perbedaan 403/404. Halaman ini hanya MENAMPILKAN data; perubahan pesanan dikonsultasikan lewat WhatsApp.
      * Parameter berupa kode mentah (bukan route model binding) agar middleware login selalu berjalan lebih dulu.
      */
-    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan)
+    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan, MilestonePesananService $milestone)
     {
         $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian', 'konfirmasiPembayaran', 'pengajuanReschedule')
             ->where('kode', strtoupper(trim($pemesanan)))->first();
@@ -177,6 +179,8 @@ class PemesananController extends Controller
             'alasanTidakBisaReschedule' => $rescheduleService->alasanTidakBisa($p),
             // Jendela tanggal baru (H-30..H-90, WIB) untuk membatasi kolom tanggal; server tetap memvalidasi ulang.
             'jendelaReschedule' => $aturan->jendela(),
+            // Checklist kesiapan acara (baca-saja). Dihitung setelah pengecekan kepemilikan di atas; pesanan lama tanpa tahapan dilengkapi di sini.
+            'kesiapan' => $milestone->untukTampilan($p),
         ]);
     }
 

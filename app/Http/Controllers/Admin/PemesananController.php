@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Invoice, Layanan, Pembayaran, Pemesanan, RiwayatPembayaran};
-use App\Services\AturanPemesananService;
+use App\Services\{AturanPemesananService, MilestonePesananService};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,10 +27,14 @@ class PemesananController extends Controller
         return view('admin.pemesanan.index', ['daftar' => $q->paginate(15)->withQueryString()]);
     }
 
-    public function show(Pemesanan $pemesanan)
+    public function show(Pemesanan $pemesanan, MilestonePesananService $milestone)
     {
+        $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin', 'konfirmasiPembayaran.pelanggan', 'milestone');
+
         return view('admin.pemesanan.show', [
-            'p' => $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin', 'konfirmasiPembayaran.pelanggan'),
+            'p' => $pemesanan,
+            // Angka progres checklist kesiapan acara (selesai/total/persen); daftar tahapannya dibaca dari $p->milestone. Pengelolaan: Admin\MilestonePesananController.
+            'kesiapan' => $milestone->ringkasan($pemesanan),
             'layananAktif' => Layanan::aktif()->orderBy('kategori', 'desc')->orderBy('nama')->get(),
         ]);
     }

@@ -52,6 +52,8 @@ class Pemesanan extends Model
     /** Invoice terbaru (revisi tertinggi). */
     public function invoice()    { return $this->hasOne(Invoice::class)->latestOfMany('revisi'); }
     public function testimoni()  { return $this->hasOne(Testimoni::class); }
+    /** Tahapan persiapan acara (checklist kesiapan), berurutan. Pesanan lama bisa belum punya baris: lihat MilestonePesananService. */
+    public function milestone()  { return $this->hasMany(MilestonePesanan::class)->orderBy('urutan')->orderBy('id'); }
     /** Akun pelanggan yang memesan (NULL untuk pesanan lama / tamu). */
     public function pelanggan()  { return $this->belongsTo(Pelanggan::class); }
     /** Bukti transfer dari klien yang menunggu / sudah diverifikasi admin. */
