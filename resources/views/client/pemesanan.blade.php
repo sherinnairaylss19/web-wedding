@@ -21,6 +21,16 @@
     $awal = is_array($awal) && $awal ? $awal : [['layanan_id' => $dipilih, 'jumlah' => 1]];
     $indeksBerikut = max(array_map('intval', array_keys($awal))) + 1;
     $namaTanggalPenuh = collect($tanggalPenuh)->map(fn ($t) => tgl($t))->implode(', ');
+    // Ketersediaan per tanggal yang sudah punya pesanan: sisa slot = kapasitas harian - kuota terpakai (tanggal tanpa pesanan masih kosong penuh).
+    // Kapasitas khusus per tanggal dari admin (['Y-m-d' => maks]; 0 = ditutup) menggantikan kapasitas bawaan pada tanggal itu, dan tanggal
+    // dengan kapasitas khusus ikut tampil walau belum ada pesanan.
+    $kapasitasKhusus = $kapasitasKhusus ?? [];
+    $ketersediaan = collect($kuotaTerpakai)->union(collect($kapasitasKhusus)->map(fn () => 0))->sortKeys()
+        ->map(function ($n, $t) use ($kapasitasKhusus, $maksPerTanggal) {
+            $maks = (int) ($kapasitasKhusus[$t] ?? $maksPerTanggal);
+
+            return ['tgl' => $t, 'maks' => $maks, 'sisa' => max(0, $maks - (int) $n)];
+        })->values();
 @endphp
 <section class="max-w-6xl mx-auto px-4 sm:px-6 py-16 grid lg:grid-cols-3 gap-8 items-start">
     {{-- Banner aturan pemesanan: di paling atas agar terbaca sebelum mengisi form (di HP, sidebar baru muncul setelah form). --}}
@@ -29,6 +39,9 @@
         <ul class="grid md:grid-cols-2 gap-x-8 gap-y-2.5 text-sm text-white/80 leading-relaxed">
             <li>✦ Tanggal acara paling cepat <strong class="text-gold font-semibold">{{ tgl_long($jendela[0]) }}</strong> (H-{{ config('ikes.pemesanan.h_min') }}) dan paling lambat <strong class="text-gold font-semibold">{{ tgl_long($jendela[1]) }}</strong> (H-{{ config('ikes.pemesanan.h_maks') }}), dihitung menurut WIB.</li>
             <li>✦ Satu tanggal maksimal <strong class="text-gold font-semibold">{{ $maksPerTanggal }} pemesanan</strong>.@if ($namaTanggalPenuh) Tanggal yang sudah penuh: {{ $namaTanggalPenuh }}.@endif</li>
+            @if ($softLockJam > 0)
+                <li>✦ Setelah pemesanan disimpan, slot tanggal dikunci sementara selama <strong class="text-gold font-semibold">{{ $softLockJam }} jam</strong>. Kirim bukti pembayaran DP sebelum batas waktu; bila terlewati tanpa pembayaran, pesanan dibatalkan otomatis dan slot dilepas.</li>
+            @endif
             <li>✦ Satu pemesanan maksimal <strong class="text-gold font-semibold">{{ $maksLayanan }} layanan berbeda</strong>; custom request ditulis pada masing-masing layanan.</li>
             @if (config('ikes.pemesanan.satu_pemesanan_aktif'))
                 <li>✦ Satu akun hanya dapat memiliki <strong class="text-gold font-semibold">1 pemesanan aktif</strong> (Menunggu Konfirmasi atau Dikonfirmasi) pada satu waktu.</li>
@@ -80,6 +93,18 @@
                 <input id="tanggal_acara" name="tanggal_acara" type="date" min="{{ $jendela[0]->toDateString() }}" max="{{ $jendela[1]->toDateString() }}" value="{{ old('tanggal_acara') }}" class="inp {{ $field('tanggal_acara') }}">
                 @error('tanggal_acara')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
                 <p id="tglPenuh" class="hidden text-xs text-red-600 mt-1" role="alert"></p>
+                <p id="tglSisa" class="hidden text-xs font-medium text-burgundy mt-1" aria-live="polite"></p>
+                @if ($ketersediaan->isNotEmpty())
+                    <details id="ketersediaan-tanggal" class="mt-2 rounded-xl border border-gold/30 bg-ivory px-3 py-2 text-xs">
+                        <summary class="cursor-pointer font-medium text-burgundy">Lihat ketersediaan tanggal</summary>
+                        <ul class="mt-2 grid gap-1 max-h-40 overflow-y-auto text-charcoal/70">
+                            @foreach ($ketersediaan as $k)
+                                <li class="flex justify-between gap-3"><span>{{ tgl($k['tgl']) }}</span>@if ($k['sisa'] <= 0)<span class="font-semibold text-red-700">{{ $k['maks'] === 0 ? 'Ditutup' : 'Penuh' }}</span>@else<span class="text-burgundy">Sisa {{ $k['sisa'] }} dari {{ $k['maks'] }} slot</span>@endif</li>
+                            @endforeach
+                        </ul>
+                        <p class="mt-2 text-[11px] text-charcoal/50">Tanggal yang tidak tercantum masih kosong. Slot pesanan yang belum dibayar dapat dilepas otomatis bila melewati batas waktu pembayaran.</p>
+                    </details>
+                @endif
                 <p class="text-[11px] text-charcoal/50 mt-1">Pilih antara {{ tgl($jendela[0]) }} dan {{ tgl($jendela[1]) }} (H-{{ config('ikes.pemesanan.h_min') }} sampai H-{{ config('ikes.pemesanan.h_maks') }}).</p>
             </div>
             <div>
@@ -120,6 +145,8 @@ window.IKES_PETA = @json($petaCfg);
     const panel = document.getElementById('panel');
     const MAKS = parseInt(rowsEl.dataset.maks, 10) || 2;
     const PENUH = @json($tanggalPenuh), MAKS_TGL = {{ $maksPerTanggal }};
+    const KHUSUS = @json($kapasitasKhusus);   // kapasitas khusus per tanggal dari admin (menggantikan MAKS_TGL pada tanggal itu)
+    const TERPAKAI = @json($kuotaTerpakai);
     let next = parseInt(rowsEl.dataset.next, 10) || 0;
 
     const rp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
@@ -197,8 +224,17 @@ window.IKES_PETA = @json($petaCfg);
     function cekTanggal() {
         const penuh = PENUH.includes(tgl.value);
         tgl.setCustomValidity(penuh ? 'Tanggal ini sudah penuh.' : '');
-        info.textContent = penuh ? 'Tanggal ini sudah penuh (maksimal ' + MAKS_TGL + ' pemesanan per tanggal). Pilih tanggal lain.' : '';
+        const mk = KHUSUS[tgl.value] !== undefined ? KHUSUS[tgl.value] : MAKS_TGL;
+        info.textContent = penuh ? (mk === 0 ? 'Tanggal ini ditutup untuk pemesanan baru. Pilih tanggal lain.' : 'Tanggal ini sudah penuh (maksimal ' + mk + ' pemesanan per tanggal). Pilih tanggal lain.') : '';
         info.classList.toggle('hidden', !penuh);
+        // Sisa slot untuk tanggal terpilih (tanggal penuh sudah dijelaskan oleh pesan merah di atas).
+        const sisaEl = document.getElementById('tglSisa');
+        if (!tgl.value || penuh) { sisaEl.classList.add('hidden'); return; }
+        const terpakai = parseInt(TERPAKAI[tgl.value], 10) || 0;
+        sisaEl.textContent = terpakai > 0
+            ? 'Tersisa ' + Math.max(0, mk - terpakai) + ' dari ' + mk + ' slot pada tanggal ini.'
+            : 'Tanggal ini masih kosong (' + mk + ' slot tersedia).';
+        sisaEl.classList.remove('hidden');
     }
     tgl.addEventListener('change', cekTanggal);
 

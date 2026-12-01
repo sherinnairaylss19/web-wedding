@@ -38,8 +38,15 @@ return [
 
     // Aturan pemesanan (divalidasi di server, zona waktu WIB / Asia/Jakarta; lihat App\Services\AturanPemesananService).
     'pemesanan' => [
-        // Maksimal pemesanan (selain yang Dibatalkan) pada satu tanggal acara.
+        // KAPASITAS HARIAN: maksimal pemesanan (selain yang Dibatalkan) pada satu tanggal acara. Pesanan yang menunggu pembayaran
+        // (soft-lock) ikut menempati kuota sampai dibayar atau dilepas otomatis. Atur lewat .env: IKES_MAKS_PEMESANAN_PER_TANGGAL.
         'maks_per_tanggal' => (int) env('IKES_MAKS_PEMESANAN_PER_TANGGAL', 3),
+        // SOFT-LOCK: lama (jam) slot tanggal dikunci sementara sejak pesanan dibuat, sebagai batas waktu pelanggan mengirim bukti
+        // pembayaran DP pertama. Lewat batas tanpa bukti/pembayaran, pesanan dibatalkan otomatis (dibatalkan_oleh = 'sistem') dan
+        // kuota tanggal kembali tersedia (App\Services\PelepasanKedaluwarsaService, perintah `php artisan pemesanan:lepas-kedaluwarsa`,
+        // dijadwalkan tiap 5 menit). Pesanan yang sudah punya pembayaran, bukti yang menunggu/diterima, atau status Dikonfirmasi
+        // (hard-lock) tidak pernah dilepas otomatis. Isi 0 untuk mematikan soft-lock. Atur lewat .env: IKES_SOFT_LOCK_JAM.
+        'soft_lock_jam' => (int) env('IKES_SOFT_LOCK_JAM', 24),
         // Maksimal layanan berbeda dalam satu pemesanan.
         'maks_layanan' => (int) env('IKES_MAKS_LAYANAN', 2),
         // Jendela tanggal acara: paling cepat H-h_min, paling lambat H-h_maks dari hari ini (WIB). Di luarnya ditolak.
@@ -51,6 +58,13 @@ return [
         // dari itu jadwal dianggap terkunci dan perubahan dibicarakan lewat WhatsApp. Bawaan mengikuti h_min. Tanggal baru
         // yang diminta harus berada di jendela H-h_min..H-h_maks, sama seperti saat memesan.
         'reschedule_h_min' => (int) env('IKES_RESCHEDULE_H_MIN', env('IKES_H_MIN', 30)),
+        // Pembatalan mandiri oleh pelanggan (lihat App\Services\PembatalanMandiriService): tanggal acara harus masih paling cepat
+        // N hari lagi (WIB); lebih dekat dari itu pembatalan dibicarakan dengan admin lewat WhatsApp.
+        'pembatalan_h_min' => (int) env('IKES_PEMBATALAN_H_MIN', 14),
+        // Jumlah tahapan checklist PERTAMA (menurut urutan) yang dianggap tahap administrasi awal, bukan persiapan: bawaannya 2
+        // ("Pesanan diterima" dan "Pesanan dikonfirmasi tim"). Bila ada tahapan SESUDAH itu yang sudah selesai, persiapan dianggap
+        // berjalan dan pembatalan mandiri ditolak. Isi 1 bila konfirmasi tim juga harus dihitung sebagai persiapan.
+        'pembatalan_tahap_awal' => (int) env('IKES_PEMBATALAN_TAHAP_AWAL', 2),
     ],
 
     // Nomor WhatsApp. cek_aktif=true menolak nomor yang DIPASTIKAN tidak terdaftar di WhatsApp (butuh FONNTE_TOKEN dan

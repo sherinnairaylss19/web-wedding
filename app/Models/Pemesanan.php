@@ -12,7 +12,12 @@ class Pemesanan extends Model
 
     protected $table = 'pemesanan';
     protected $guarded = [];
-    protected $casts = ['tanggal_acara' => 'date', 'lokasi_lat' => 'decimal:7', 'lokasi_lng' => 'decimal:7'];
+    protected $casts = ['tanggal_acara' => 'date', 'lokasi_lat' => 'decimal:7', 'lokasi_lng' => 'decimal:7', 'dibatalkan_pada' => 'datetime', 'soft_lock_sampai' => 'datetime'];
+
+    /** Nilai dibatalkan_oleh untuk pembatalan mandiri (NULL = dibatalkan admin lewat panel / data lama). */
+    public const DIBATALKAN_PELANGGAN = 'pelanggan';
+    /** Nilai dibatalkan_oleh untuk pelepasan otomatis karena batas waktu pembayaran DP (soft-lock) terlewati. */
+    public const DIBATALKAN_SISTEM = 'sistem';
 
     public function getRouteKeyName(): string { return 'kode'; }
 
@@ -54,6 +59,8 @@ class Pemesanan extends Model
     public function testimoni()  { return $this->hasOne(Testimoni::class); }
     /** Tahapan persiapan acara (checklist kesiapan), berurutan. Pesanan lama bisa belum punya baris: lihat MilestonePesananService. */
     public function milestone()  { return $this->hasMany(MilestonePesanan::class)->orderBy('urutan')->orderBy('id'); }
+    /** Kotak diskusi pesanan (pesan pelanggan dan admin), kronologis dari yang terlama. Pengelolaan: App\Services\DiskusiPesananService. */
+    public function diskusi()    { return $this->hasMany(DiskusiPesanan::class)->orderBy('created_at')->orderBy('id'); }
     /** Akun pelanggan yang memesan (NULL untuk pesanan lama / tamu). */
     public function pelanggan()  { return $this->belongsTo(Pelanggan::class); }
     /** Bukti transfer dari klien yang menunggu / sudah diverifikasi admin. */
@@ -80,6 +87,121 @@ class Pemesanan extends Model
 
     /** Pesanan yang menempati kuota tanggal: semua kecuali Dibatalkan (pesanan batal membebaskan slot). */
     public function scopeMenempatiKuota($q) { return $q->where('status_pemesanan', '!=', 'Dibatalkan'); }
+
+    /**
+     * Pesanan yang soft-lock-nya sudah lewat dan boleh dilepas otomatis. Hard-lock tercermin di sini sebagai syarat yang TIDAK boleh ada:
+     * status masih Menunggu Konfirmasi (bukan Dikonfirmasi/Selesai), status pembayaran Belum Bayar, tidak ada pembayaran, dan tidak ada
+     * bukti transfer yang menunggu/diterima (bukti yang ditolak admin tidak mengunci). soft_lock_sampai NULL (pesanan lama) tidak pernah ikut.
+     */
+    public function scopeKedaluwarsaSoftLock($q)
+    {
+        return $q->where('status_pemesanan', 'Menunggu Konfirmasi')
+            ->where('status_pembayaran', 'Belum Bayar')
+            ->whereNotNull('soft_lock_sampai')
+            ->where('soft_lock_sampai', '<=', now())
+            ->whereDoesntHave('pembayaran')
+            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK));
+    }
+
+    /**
+     * Pesanan yang SEDANG dalam masa soft-lock (kebalikan scopeKedaluwarsaSoftLock): menunggu DP, belum ada pembayaran maupun bukti yang
+     * menunggu/diterima, dan tenggatnya belum lewat. Dipakai ringkasan keterisian kuota di panel admin (gabungkan dengan menempatiKuota()).
+     */
+    public function scopeSedangSoftLock($q)
+    {
+        return $q->where('status_pemesanan', 'Menunggu Konfirmasi')
+            ->where('status_pembayaran', 'Belum Bayar')
+            ->whereNotNull('soft_lock_sampai')
+            ->where('soft_lock_sampai', '>', now())
+            ->whereDoesntHave('pembayaran')
+            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK));
+    }
+
+    /** Pesanan dengan hard-lock (lihat terkunciKeras()) sebagai filter query. Gabungkan dengan menempatiKuota() agar pesanan Dibatalkan tidak ikut. */
+    public function scopeSudahTerkunci($q)
+    {
+        return $q->where(fn ($w) => $w->where('status_pemesanan', '!=', 'Menunggu Konfirmasi')
+            ->orWhere('status_pembayaran', '!=', 'Belum Bayar')
+            ->orWhereHas('pembayaran')
+            ->orWhereHas('konfirmasiPembayaran', fn ($k) => $k->where('status', '!=', KonfirmasiPembayaran::DITOLAK)));
+    }
+
+    /**
+     * Hard-lock: pesanan sudah dibayar, punya bukti pembayaran yang menunggu/diterima, atau sudah dikonfirmasi/selesai. Tidak pernah dilepas otomatis.
+     * Daftar admin memuat penanda ada_pembayaran / ada_bukti_aktif lewat withExists (tanpa N+1); di tempat lain dihitung dengan query.
+     */
+    public function terkunciKeras(): bool
+    {
+        if ($this->status_pemesanan !== 'Menunggu Konfirmasi' || $this->status_pembayaran !== 'Belum Bayar') {
+            return true;
+        }
+
+        $adaPembayaran = array_key_exists('ada_pembayaran', $this->attributes)
+            ? (bool) $this->attributes['ada_pembayaran']
+            : $this->pembayaran()->exists();
+        if ($adaPembayaran) {
+            return true;
+        }
+
+        return array_key_exists('ada_bukti_aktif', $this->attributes)
+            ? (bool) $this->attributes['ada_bukti_aktif']
+            : $this->konfirmasiPembayaran()->where('status', '!=', KonfirmasiPembayaran::DITOLAK)->exists();
+    }
+
+    public const KUNCI_SOFT = 'soft-lock';
+    public const KUNCI_KERAS = 'terkunci';
+    public const KUNCI_BERAKHIR = 'berakhir';
+    public const KUNCI_TANPA = 'tanpa-tenggat';
+    public const KUNCI_DILEPAS = 'dilepas';
+
+    /**
+     * Status kunci jadwal (slot tanggal) pesanan ini untuk panel admin.
+     *
+     * @return array{kode: string, label: string, warna: string, keterangan: string, tenggat: ?\Illuminate\Support\Carbon}
+     *         warna = akhiran kelas badge (amber/green/red/gray); tenggat hanya terisi untuk soft-lock (aktif atau sudah berakhir).
+     */
+    public function statusKunci(): array
+    {
+        if ($this->status_pemesanan === 'Dibatalkan') {
+            $sistem = $this->dibatalkan_oleh === self::DIBATALKAN_SISTEM;
+
+            return ['kode' => self::KUNCI_DILEPAS, 'label' => $sistem ? 'Dilepas Otomatis' : 'Slot Dilepas', 'warna' => 'gray', 'tenggat' => null,
+                'keterangan' => $sistem
+                    ? 'Soft-lock berakhir tanpa pembayaran DP, sehingga pesanan dibatalkan otomatis dan slot tanggal dilepas.'
+                    : 'Pesanan dibatalkan, sehingga tidak lagi menempati slot tanggal.'];
+        }
+
+        if ($this->terkunciKeras()) {
+            $sebab = match (true) {
+                $this->status_pemesanan === 'Selesai' => 'Pesanan sudah selesai.',
+                $this->status_pemesanan === 'Dikonfirmasi' => 'Pesanan sudah dikonfirmasi.',
+                $this->status_pembayaran !== 'Belum Bayar' => 'Pembayaran sudah tercatat.',
+                default => 'Ada pembayaran atau bukti pembayaran yang menunggu atau sudah diterima.',
+            };
+
+            return ['kode' => self::KUNCI_KERAS, 'label' => 'Terkunci Konfirmasi', 'warna' => 'green', 'tenggat' => null,
+                'keterangan' => $sebab . ' Slot tanggal tidak dilepas otomatis.'];
+        }
+
+        if ($this->soft_lock_sampai === null) {
+            return ['kode' => self::KUNCI_TANPA, 'label' => 'Tanpa Soft-Lock', 'warna' => 'gray', 'tenggat' => null,
+                'keterangan' => 'Pesanan tanpa tenggat soft-lock (data lama atau soft-lock nonaktif), sehingga tidak dilepas otomatis.'];
+        }
+
+        if ($this->soft_lock_sampai->isFuture()) {
+            return ['kode' => self::KUNCI_SOFT, 'label' => 'Soft-Lock / Menunggu DP', 'warna' => 'amber', 'tenggat' => $this->soft_lock_sampai,
+                'keterangan' => 'Slot tanggal ditahan sementara. Pesanan dibatalkan otomatis bila bukti pembayaran DP tidak masuk sebelum tenggat.'];
+        }
+
+        return ['kode' => self::KUNCI_BERAKHIR, 'label' => 'Soft-Lock Berakhir', 'warna' => 'red', 'tenggat' => $this->soft_lock_sampai,
+            'keterangan' => 'Tenggat terlewati tanpa pembayaran; pesanan akan dilepas otomatis oleh sistem.'];
+    }
+
+    /** Masih dalam masa soft-lock: menunggu pembayaran DP, belum ada bukti, dan tenggat belum lewat. */
+    public function dalamSoftLock(): bool
+    {
+        return $this->soft_lock_sampai !== null && $this->soft_lock_sampai->isFuture() && ! $this->terkunciKeras();
+    }
 
     /**
      * Daftar layanan beserta custom request-nya, satu layanan per baris, untuk pesan WhatsApp:

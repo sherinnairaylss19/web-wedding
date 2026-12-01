@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Pemesanan;
+use App\Models\{KapasitasTanggal, Pemesanan};
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -11,7 +11,8 @@ use Illuminate\Validation\ValidationException;
  * Aturan bisnis pemesanan (angka-angkanya di config ikes.pemesanan):
  *  - jendela tanggal acara: paling cepat H-30, paling lambat H-90 dari hari ini, dihitung dalam WIB (Asia/Jakarta)
  *    apa pun zona waktu aplikasi;
- *  - kuota: maksimal 3 pemesanan per tanggal acara (pesanan Dibatalkan tidak menempati kuota);
+ *  - kuota: maksimal 3 pemesanan per tanggal acara (pesanan Dibatalkan tidak menempati kuota). Admin dapat menetapkan kapasitas khusus
+ *    untuk tanggal tertentu (tabel kapasitas_tanggal, App\Services\KapasitasTanggalService); tanggal tanpa pengecualian memakai angka bawaan;
  *  - maksimal 2 layanan berbeda per pemesanan;
  *  - 1 akun pelanggan = 1 pemesanan aktif (Menunggu Konfirmasi / Dikonfirmasi) pada satu waktu.
  *
@@ -22,8 +23,86 @@ class AturanPemesananService
 {
     public const ZONA = 'Asia/Jakarta';
 
+    /** Kapasitas BAWAAN per tanggal (config). Untuk kapasitas pada tanggal tertentu (memperhitungkan pengaturan admin) pakai maksPadaTanggal(). */
     public function maksPerTanggal(): int { return (int) config('ikes.pemesanan.maks_per_tanggal'); }
+
+    /** Pengecualian kapasitas yang diatur admin untuk tanggal ini, atau null bila tanggal memakai kapasitas bawaan. */
+    public function kapasitasKhusus(string|\DateTimeInterface $tgl): ?KapasitasTanggal
+    {
+        return KapasitasTanggal::query()->whereDate('tanggal', $this->tanggal($tgl)->toDateString())->first();
+    }
+
+    /** Kapasitas efektif pada tanggal ini: pengaturan admin bila ada (0 = ditutup), selain itu kapasitas bawaan. */
+    public function maksPadaTanggal(string|\DateTimeInterface $tgl): int
+    {
+        $k = $this->kapasitasKhusus($tgl);
+
+        return $k ? (int) $k->maks : $this->maksPerTanggal();
+    }
+
+    /**
+     * Pengecualian kapasitas di dalam jendela H-30..H-90: ['Y-m-d' => kapasitas khusus]. Untuk form pemesanan (menampilkan sisa slot
+     * dan mengunci tanggal yang ditutup) tanpa query per tanggal.
+     *
+     * @return array<string, int>
+     */
+    public function kapasitasKhususDalamJendela(): array
+    {
+        [$awal, $akhir] = $this->jendela();
+
+        return KapasitasTanggal::query()
+            ->whereDate('tanggal', '>=', $awal->toDateString())
+            ->whereDate('tanggal', '<=', $akhir->toDateString())
+            ->orderBy('tanggal')->get()
+            ->mapWithKeys(fn (KapasitasTanggal $k) => [$k->tanggal->toDateString() => (int) $k->maks])
+            ->all();
+    }
+
+    /**
+     * Ringkasan kuota untuk sekumpulan tanggal sekaligus (daftar admin; satu query pesanan + satu query pengecualian, bukan per tanggal).
+     * Hanya MEMBACA: pemanggil melepas soft-lock kedaluwarsa lebih dulu bila ingin angka yang akurat.
+     *
+     * @param  iterable<string|\DateTimeInterface|null>  $tanggal
+     * @return array<string, array{terpakai: int, maks: int, sisa: int, khusus: bool}>
+     */
+    public function ringkasanKuota(iterable $tanggal): array
+    {
+        $daftar = collect($tanggal)->filter()->map(fn ($t) => $this->tanggal($t)->toDateString())->unique()->values();
+        if ($daftar->isEmpty()) {
+            return [];
+        }
+
+        $terpakai = Pemesanan::query()->menempatiKuota()
+            ->whereDate('tanggal_acara', '>=', $daftar->min())
+            ->whereDate('tanggal_acara', '<=', $daftar->max())
+            ->selectRaw('DATE(tanggal_acara) as tgl, COUNT(*) as jumlah')
+            ->groupBy('tgl')
+            ->pluck('jumlah', 'tgl')
+            ->mapWithKeys(fn ($n, $t) => [substr((string) $t, 0, 10) => (int) $n]);
+        $khusus = KapasitasTanggal::query()
+            ->whereDate('tanggal', '>=', $daftar->min())
+            ->whereDate('tanggal', '<=', $daftar->max())
+            ->get()->mapWithKeys(fn (KapasitasTanggal $k) => [$k->tanggal->toDateString() => (int) $k->maks]);
+
+        return $daftar->mapWithKeys(function (string $t) use ($terpakai, $khusus) {
+            $maks = $khusus->has($t) ? (int) $khusus[$t] : $this->maksPerTanggal();
+            $n = (int) ($terpakai[$t] ?? 0);
+
+            return [$t => ['terpakai' => $n, 'maks' => $maks, 'sisa' => max(0, $maks - $n), 'khusus' => $khusus->has($t)]];
+        })->all();
+    }
     public function maksLayanan(): int { return (int) config('ikes.pemesanan.maks_layanan'); }
+
+    /** Lama soft-lock slot tanggal (jam) sejak pesanan dibuat; 0 = soft-lock nonaktif. */
+    public function softLockJam(): int { return max(0, (int) config('ikes.pemesanan.soft_lock_jam')); }
+
+    /** Tenggat soft-lock untuk pesanan yang dibuat sekarang, atau null bila soft-lock nonaktif. */
+    public function softLockSampai(): ?Carbon
+    {
+        $jam = $this->softLockJam();
+
+        return $jam > 0 ? now()->addHours($jam) : null;
+    }
 
     /** Awal hari ini menurut WIB. */
     public function hariIni(): Carbon
@@ -92,7 +171,10 @@ class AturanPemesananService
 
     public function kuotaTersisa(string|\DateTimeInterface $tgl, ?int $kecualiId = null): int
     {
-        return max(0, $this->maksPerTanggal() - $this->jumlahPadaTanggal($tgl, $kecualiId));
+        // Pesanan yang soft-lock-nya sudah lewat dilepas dulu agar sisa kuota yang dilaporkan akurat.
+        app(PelepasanKedaluwarsaService::class)->lepasPadaTanggal($tgl);
+
+        return max(0, $this->maksPadaTanggal($tgl) - $this->jumlahPadaTanggal($tgl, $kecualiId));
     }
 
     /**
@@ -101,27 +183,59 @@ class AturanPemesananService
      */
     public function pastikanKuotaTersedia(string|\DateTimeInterface $tgl, ?int $kecualiId = null, string $kolom = 'tanggal_acara'): void
     {
-        if ($this->jumlahPadaTanggal($tgl, $kecualiId, true) >= $this->maksPerTanggal()) {
+        // Auto-release ringan: pesanan belum bayar yang lewat tenggat pada tanggal ini dilepas dulu (sentinel sudah dipegang pemanggil,
+        // jadi urutan kunci tetap sentinel -> baris). Tanggal yang "penuh" hanya karena slot kedaluwarsa pun menjadi tersedia.
+        app(PelepasanKedaluwarsaService::class)->lepasPadaTanggal($tgl);
+
+        // Kapasitas pada tanggal ini: pengaturan admin (kapasitas_tanggal) bila ada, selain itu bawaan config. 0 = tanggal ditutup.
+        $maks = $this->maksPadaTanggal($tgl);
+        if ($this->jumlahPadaTanggal($tgl, $kecualiId, true) >= $maks) {
             throw ValidationException::withMessages([
-                $kolom => 'Tanggal ' . tgl_long($tgl) . ' sudah penuh (maksimal ' . $this->maksPerTanggal() . ' pemesanan per tanggal). Silakan pilih tanggal lain.',
+                $kolom => $maks === 0
+                    ? 'Tanggal ' . tgl_long($tgl) . ' ditutup untuk pemesanan baru. Silakan pilih tanggal lain.'
+                    : 'Tanggal ' . tgl_long($tgl) . ' sudah penuh (maksimal ' . $maks . ' pemesanan per tanggal). Silakan pilih tanggal lain.',
             ]);
         }
     }
 
-    /** Tanggal ('Y-m-d') di dalam jendela H-30..H-90 yang kuotanya sudah penuh; untuk mengunci tanggal di form/kalender. */
-    public function tanggalPenuhDalamJendela(): array
+    /**
+     * Kuota terpakai per tanggal di dalam jendela H-30..H-90: ['Y-m-d' => jumlah pesanan yang menempati kuota], hanya tanggal yang
+     * sudah punya pesanan. Untuk menampilkan ketersediaan di form (sisa = maks_per_tanggal - terpakai). Pesanan belum bayar yang
+     * soft-lock-nya sudah lewat dilepas lebih dulu, jadi angkanya tidak menghitung slot yang sudah kedaluwarsa.
+     *
+     * @return array<string, int>
+     */
+    public function kuotaTerpakaiDalamJendela(): array
     {
+        app(PelepasanKedaluwarsaService::class)->lepasSemua();
         [$awal, $akhir] = $this->jendela();
 
         return Pemesanan::query()->menempatiKuota()
             ->whereDate('tanggal_acara', '>=', $awal->toDateString())
             ->whereDate('tanggal_acara', '<=', $akhir->toDateString())
-            ->selectRaw('DATE(tanggal_acara) as tgl')
+            ->selectRaw('DATE(tanggal_acara) as tgl, COUNT(*) as jumlah')
             ->groupBy('tgl')
-            ->havingRaw('COUNT(*) >= ?', [$this->maksPerTanggal()])
-            ->pluck('tgl')
-            ->map(fn ($t) => substr((string) $t, 0, 10))
+            ->orderBy('tgl')
+            ->pluck('jumlah', 'tgl')
+            ->mapWithKeys(fn ($n, $t) => [substr((string) $t, 0, 10) => (int) $n])
             ->all();
+    }
+
+    /** Tanggal ('Y-m-d') di dalam jendela H-30..H-90 yang kuotanya sudah penuh; untuk mengunci tanggal di form/kalender. */
+    public function tanggalPenuhDalamJendela(): array
+    {
+        $maks = $this->maksPerTanggal();
+        $terpakai = $this->kuotaTerpakaiDalamJendela();
+        $khusus = $this->kapasitasKhususDalamJendela();
+
+        // Tanggal yang punya pesanan ATAU pengaturan kapasitas khusus (termasuk tanggal ditutup yang masih kosong, kapasitas 0).
+        $penuh = array_values(array_filter(
+            array_unique(array_merge(array_keys($terpakai), array_keys($khusus))),
+            fn (string $t) => ($terpakai[$t] ?? 0) >= ($khusus[$t] ?? $maks)
+        ));
+        sort($penuh);
+
+        return $penuh;
     }
 
     /**

@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AkunController;
+use App\Http\Controllers\DiskusiPesananController;
 use App\Http\Controllers\KonfirmasiPembayaranController;
+use App\Http\Controllers\PembatalanPemesananController;
 use App\Http\Controllers\PemesananController;
 use App\Http\Controllers\PengajuanRescheduleController;
 use App\Http\Controllers\PetaController;
@@ -47,6 +49,16 @@ Route::middleware('pelanggan')->group(function () {
     // Kepemilikan dicek di StorePengajuanRescheduleRequest::authorize(). Tanggal acara baru berubah bila admin menyetujui.
     Route::post('/cek-pesanan/{pemesanan}/ajukan-reschedule', [PengajuanRescheduleController::class, 'store'])
         ->middleware('throttle:10,1')->name('pemesanan.reschedule.store');
+
+    // Batalkan pesanan sendiri (5C-client): hanya pemilik, H-14, tanpa reschedule menunggu, persiapan belum berjalan. Kode mentah dengan
+    // alasan yang sama; kepemilikan dicek di StorePembatalanPemesananRequest::authorize(), aturan lainnya di PembatalanMandiriService.
+    Route::post('/cek-pesanan/{pemesanan}/batalkan', [PembatalanPemesananController::class, 'store'])
+        ->middleware('throttle:10,1')->name('pemesanan.batal.store');
+
+    // Kotak diskusi pesanan (5D): pelanggan mengirim pesan untuk pesanan milik sendiri. Kode mentah dengan alasan yang sama;
+    // kepemilikan dicek di StoreDiskusiPesananRequest::authorize() (403 untuk pesanan akun lain) dan di DiskusiPesananService.
+    Route::post('/cek-pesanan/{pemesanan}/diskusi', [DiskusiPesananController::class, 'store'])
+        ->middleware('throttle:20,1')->name('pemesanan.diskusi.store');
 });
 // Ringkasan berisi data pribadi: tautan harus bertanda tangan (dicek lebih dulu agar tautan rusak langsung 403), lalu pemiliknya harus login.
 Route::get('/pemesanan/{pemesanan}', [PemesananController::class, 'ringkasan'])->middleware(['signed', 'pelanggan'])->name('pemesanan.ringkasan');
@@ -79,6 +91,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('logout', [Admin\AuthController::class, 'logout'])->name('logout');
         Route::get('/', [Admin\DashboardController::class, 'index'])->name('dashboard');
 
+        // Kapasitas tanggal (5B-admin): keterisian kuota per tanggal + kapasitas khusus per tanggal (override kuota bawaan). Hanya admin login.
+        Route::get('kapasitas', [Admin\KapasitasTanggalController::class, 'index'])->name('kapasitas.index');
+        Route::post('kapasitas', [Admin\KapasitasTanggalController::class, 'store'])->name('kapasitas.store');
+        Route::delete('kapasitas/{kapasitas}', [Admin\KapasitasTanggalController::class, 'destroy'])->name('kapasitas.destroy');
+
         Route::get('pemesanan', [Admin\PemesananController::class, 'index'])->name('pemesanan.index');
         Route::get('pemesanan/{pemesanan}', [Admin\PemesananController::class, 'show'])->name('pemesanan.show');
         Route::patch('pemesanan/{pemesanan}/status', [Admin\PemesananController::class, 'status'])->name('pemesanan.status');
@@ -90,6 +107,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/terima', [Admin\KonfirmasiPembayaranController::class, 'terima'])->name('pemesanan.konfirmasi.terima');
         Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/tolak', [Admin\KonfirmasiPembayaranController::class, 'tolak'])->name('pemesanan.konfirmasi.tolak');
         Route::get('konfirmasi-pembayaran/{konfirmasi}/bukti', [Admin\KonfirmasiPembayaranController::class, 'bukti'])->name('konfirmasi.bukti');
+        // Tinjau pengajuan reschedule dari pelanggan (5C-admin): setujui (tanggal acara pindah) atau tolak (dengan alasan). Pengajuan wajib milik pesanan di URL (404 bila bukan).
+        Route::post('pemesanan/{pemesanan}/pengajuan-reschedule/{pengajuan}/setujui', [Admin\PengajuanRescheduleController::class, 'setujui'])->name('pemesanan.pengajuan-reschedule.setujui');
+        Route::post('pemesanan/{pemesanan}/pengajuan-reschedule/{pengajuan}/tolak', [Admin\PengajuanRescheduleController::class, 'tolak'])->name('pemesanan.pengajuan-reschedule.tolak');
         Route::post('pemesanan/{pemesanan}/pengembalian', [Admin\PemesananController::class, 'pengembalian'])->name('pemesanan.pengembalian');
         Route::put('pemesanan/{pemesanan}/rincian', [Admin\PemesananController::class, 'ubahRincian'])->name('pemesanan.rincian');
         Route::post('pemesanan/{pemesanan}/reschedule', [Admin\PemesananController::class, 'reschedule'])->name('pemesanan.reschedule');
@@ -102,6 +122,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('pemesanan/{pemesanan}/milestone/{milestone}/selesai', [Admin\MilestonePesananController::class, 'selesai'])->name('pemesanan.milestone.selesai');
         Route::patch('pemesanan/{pemesanan}/milestone/{milestone}/catatan', [Admin\MilestonePesananController::class, 'catatan'])->name('pemesanan.milestone.catatan');
         Route::delete('pemesanan/{pemesanan}/milestone/{milestone}', [Admin\MilestonePesananController::class, 'destroy'])->name('pemesanan.milestone.destroy');
+
+        // Kotak diskusi pesanan (5D): admin membalas / menambah catatan; pelanggan pemilik pesanan ikut melihatnya.
+        Route::post('pemesanan/{pemesanan}/diskusi', [Admin\DiskusiPesananController::class, 'store'])->middleware('throttle:30,1')->name('pemesanan.diskusi.store');
 
         Route::get('laporan', [Admin\LaporanController::class, 'index'])->name('laporan');
         Route::get('laporan/ekspor', [Admin\LaporanController::class, 'ekspor'])->name('laporan.ekspor');

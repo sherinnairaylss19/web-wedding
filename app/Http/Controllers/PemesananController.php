@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePemesananRequest;
 use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, KelayakanTestimoniService, MilestonePesananService, PengajuanRescheduleService, WhatsAppService};
+use App\Services\{AturanPemesananService, KelayakanTestimoniService, MilestonePesananService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -29,6 +29,11 @@ class PemesananController extends Controller
             // Jendela tanggal acara (H-30..H-90, WIB) dan tanggal yang kuotanya sudah penuh, untuk membatasi pilihan tanggal di form.
             'jendela' => $aturan->jendela(),
             'tanggalPenuh' => $aturan->tanggalPenuhDalamJendela(),
+            // Kuota terpakai per tanggal (['Y-m-d' => jumlah]) untuk menampilkan sisa slot, dan lama soft-lock (jam; 0 = nonaktif) untuk banner aturan.
+            'kuotaTerpakai' => $aturan->kuotaTerpakaiDalamJendela(),
+            // Kapasitas khusus yang diatur admin per tanggal (['Y-m-d' => maks]; 0 = ditutup) menggantikan kapasitas bawaan pada tanggal itu.
+            'kapasitasKhusus' => $aturan->kapasitasKhususDalamJendela(),
+            'softLockJam' => $aturan->softLockJam(),
         ]);
     }
 
@@ -84,6 +89,8 @@ class PemesananController extends Controller
                 'lokasi_detail' => $d['lokasi_detail'] ?? null,
                 'metode_bayar_pilihan' => $d['metode_bayar_pilihan'] ?? null,
                 'total_biaya' => $subtotal,
+                // Soft-lock: slot tanggal ini ditahan sampai tenggat (null bila soft-lock nonaktif). Dibayar/bukti terkirim = hard-lock.
+                'soft_lock_sampai' => $aturan->softLockSampai(),
             ]);
             foreach ($baris as $b) {
                 $p->detail()->create([
@@ -164,14 +171,22 @@ class PemesananController extends Controller
      * lewat perbedaan 403/404. Halaman ini hanya MENAMPILKAN data; perubahan pesanan dikonsultasikan lewat WhatsApp.
      * Parameter berupa kode mentah (bukan route model binding) agar middleware login selalu berjalan lebih dulu.
      */
-    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan, MilestonePesananService $milestone)
+    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan, MilestonePesananService $milestone, PembatalanMandiriService $pembatalan, PelepasanKedaluwarsaService $pelepasan)
     {
-        $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian', 'konfirmasiPembayaran', 'pengajuanReschedule')
+        $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian', 'konfirmasiPembayaran', 'pengajuanReschedule', 'diskusi')
             ->where('kode', strtoupper(trim($pemesanan)))->first();
         $pelangganId = $request->user('pelanggan')->id;
         abort_unless($p && $p->milikPelanggan($pelangganId), 403);
 
+        // Auto-release untuk pesanan yang sedang dibuka: bila soft-lock-nya sudah lewat tanpa pembayaran, dilepas sekarang juga agar
+        // status yang tampil akurat tanpa menunggu scheduler. Dilakukan setelah pengecekan kepemilikan.
+        if ($pelepasan->lepasJikaKedaluwarsa($p)) {
+            $p->refresh();
+        }
+
         return view('client.status', [
+            // Tenggat soft-lock (null bila pesanan tidak sedang dalam masa menunggu DP): hanya pesanan tanpa bukti/pembayaran yang masih berjalan.
+            'batasSoftLock' => $p->dalamSoftLock() ? $p->soft_lock_sampai : null,
             'p' => $p,
             // Tombol "Beri Testimoni" memakai aturan kelayakan yang sama dengan form dan penyimpanan testimoni.
             'layakTestimoni' => $kelayakan->layak($p, $pelangganId),
@@ -179,6 +194,9 @@ class PemesananController extends Controller
             'alasanTidakBisaReschedule' => $rescheduleService->alasanTidakBisa($p),
             // Jendela tanggal baru (H-30..H-90, WIB) untuk membatasi kolom tanggal; server tetap memvalidasi ulang.
             'jendelaReschedule' => $aturan->jendela(),
+            // Pembatalan mandiri: null = layak (form tampil); teks = alasan belum/tidak bisa (penjelasan). Dibaca SEBELUM checklist dilengkapi di bawah.
+            'alasanTidakBisaBatal' => $pembatalan->alasanTidakBisa($p),
+            'hMinBatal' => $pembatalan->hMin(),
             // Checklist kesiapan acara (baca-saja). Dihitung setelah pengecekan kepemilikan di atas; pesanan lama tanpa tahapan dilengkapi di sini.
             'kesiapan' => $milestone->untukTampilan($p),
         ]);

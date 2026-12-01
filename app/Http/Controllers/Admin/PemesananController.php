@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Invoice, Layanan, Pembayaran, Pemesanan, RiwayatPembayaran};
-use App\Services\{AturanPemesananService, MilestonePesananService};
+use App\Models\{Invoice, KonfirmasiPembayaran, Layanan, Pembayaran, Pemesanan, PengajuanReschedule, RiwayatPembayaran};
+use App\Services\{AturanPemesananService, KapasitasTanggalService, MilestonePesananService, PelepasanKedaluwarsaService};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,26 +15,63 @@ use Illuminate\Validation\ValidationException;
 class PemesananController extends Controller
 {
     /** UC-09: daftar + pencarian + filter status. */
-    public function index(Request $request)
+    public function index(Request $request, AturanPemesananService $aturan, PelepasanKedaluwarsaService $pelepasan)
     {
-        $q = Pemesanan::with('klien', 'detail.layanan')->latest();
+        // Pesanan belum bayar yang soft-lock-nya sudah lewat dilepas dulu (sama seperti halaman status pelanggan), supaya status kunci dan
+        // keterisian kuota yang tampil tidak menghitung slot yang sebenarnya sudah mati.
+        $pelepasan->lepasSemua();
+
+        // reschedule_menunggu: penanda per baris bahwa pesanan punya pengajuan reschedule yang belum ditanggapi (tanpa N+1).
+        $q = Pemesanan::with('klien', 'detail.layanan')
+            ->withExists([
+                'pengajuanReschedule as reschedule_menunggu' => fn ($w) => $w->menunggu(),
+                // Penanda hard-lock per baris (dibaca Pemesanan::terkunciKeras()/statusKunci() tanpa N+1): ada pembayaran, atau bukti transfer yang belum ditolak.
+                'pembayaran as ada_pembayaran',
+                'konfirmasiPembayaran as ada_bukti_aktif' => fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK),
+            ])
+            ->latest();
         if ($s = $request->query('status')) $q->where('status_pemesanan', $s);
         if (in_array($bp = $request->query('pembayaran'), ['Belum Bayar', 'DP', 'Lunas'], true)) $q->where('status_pembayaran', $bp);
         if ($request->query('tagihan') === 'terlambat') $q->jatuhTempo();
+        // Antrean pengajuan reschedule: hanya pesanan yang punya pengajuan berstatus Menunggu.
+        if ($request->query('reschedule') === 'menunggu') $q->whereHas('pengajuanReschedule', fn ($w) => $w->menunggu());
         if ($cari = trim((string) $request->query('q'))) {
             $q->where(fn($w) => $w->where('kode', 'like', "%$cari%")->orWhereHas('klien', fn($k) => $k->where('nama', 'like', "%$cari%")));
         }
-        return view('admin.pemesanan.index', ['daftar' => $q->paginate(15)->withQueryString()]);
+        $daftar = $q->paginate(15)->withQueryString();
+
+        return view('admin.pemesanan.index', [
+            'daftar' => $daftar,
+            // Keterisian kuota pada tanggal_acara tiap pesanan di halaman ini (['Y-m-d' => terpakai/maks/sisa/khusus]), dihitung sekali untuk semua baris.
+            'kuotaTanggal' => $aturan->ringkasanKuota($daftar->pluck('tanggal_acara')),
+            // Jumlah pesanan dengan pengajuan reschedule menunggu (tidak terpengaruh filter lain), untuk banner dan opsi filter.
+            'jumlahRescheduleMenunggu' => Pemesanan::whereHas('pengajuanReschedule', fn ($w) => $w->menunggu())->count(),
+        ]);
     }
 
-    public function show(Pemesanan $pemesanan, MilestonePesananService $milestone)
+    public function show(Pemesanan $pemesanan, MilestonePesananService $milestone, AturanPemesananService $aturan, PelepasanKedaluwarsaService $pelepasan, KapasitasTanggalService $kapasitas)
     {
-        $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin', 'konfirmasiPembayaran.pelanggan', 'milestone');
+        // Auto-release dulu: pesanan ini bila soft-lock-nya sudah lewat (status dimuat ulang), lalu slot kedaluwarsa lain pada tanggal yang sama,
+        // agar status kunci dan ringkasan kuota di kartu Kunci Jadwal akurat.
+        if ($pelepasan->lepasJikaKedaluwarsa($pemesanan)) {
+            $pemesanan->refresh();
+        }
+        $pelepasan->lepasPadaTanggal($pemesanan->tanggal_acara);
+
+        $pemesanan->load('klien', 'detail.layanan', 'pembayaran.admin', 'riwayatPembayaran.admin', 'reschedule.admin', 'riwayatRincian.admin', 'pengembalian.admin', 'konfirmasiPembayaran.pelanggan', 'milestone', 'pengajuanReschedule.pelanggan', 'pengajuanReschedule.pemroses', 'diskusi.admin');
+        $rMenunggu = $pemesanan->pengajuanReschedule->firstWhere('status', PengajuanReschedule::MENUNGGU);
 
         return view('admin.pemesanan.show', [
             'p' => $pemesanan,
             // Angka progres checklist kesiapan acara (selesai/total/persen); daftar tahapannya dibaca dari $p->milestone. Pengelolaan: Admin\MilestonePesananController.
             'kesiapan' => $milestone->ringkasan($pemesanan),
+            // Sisa kuota pada tanggal yang diminta pengajuan menunggu (pesanan ini sendiri tidak dihitung), untuk membantu admin memutuskan.
+            'kuotaPengajuan' => $rMenunggu ? $aturan->kuotaTersisa($rMenunggu->tanggal_baru, $pemesanan->id) : null,
+            // Kapasitas efektif tanggal yang diminta pengajuan (bisa berbeda dari bawaan bila admin mengatur kapasitas khusus).
+            'maksPengajuan' => $rMenunggu ? $aturan->maksPadaTanggal($rMenunggu->tanggal_baru) : null,
+            // Status kunci jadwal pesanan ini (Soft-Lock / Menunggu DP beserta tenggat vs Terkunci Konfirmasi) dan keterisian kuota tanggal acaranya.
+            'kunci' => $pemesanan->statusKunci(),
+            'rincianTanggal' => $kapasitas->rincianTanggal($pemesanan->tanggal_acara),
             'layananAktif' => Layanan::aktif()->orderBy('kategori', 'desc')->orderBy('nama')->get(),
         ]);
     }

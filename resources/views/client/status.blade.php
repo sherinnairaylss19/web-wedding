@@ -29,6 +29,13 @@
     $rMenunggu = $riwayatR->firstWhere('status', \App\Models\PengajuanReschedule::MENUNGGU);
     $bisaReschedule = $alasanTidakBisaReschedule === null;
     $galatReschedule = $errors->hasAny(['reschedule', 'tanggal_baru', 'alasan']);
+
+    // Pembatalan mandiri. $alasanTidakBisaBatal (dari controller): null = layak (form tampil), teks = penjelasan belum/tidak bisa.
+    // Nama field berawalan "batal" agar tidak bentrok dengan field 'alasan' milik form reschedule di halaman yang sama.
+    $bisaBatal = $alasanTidakBisaBatal === null;
+    $galatBatal = $errors->hasAny(['pembatalan', 'alasan_batal', 'paham_batal']);
+    $sudahBatal = $p->status_pemesanan === 'Dibatalkan';
+    $batasBatal = $p->tanggal_acara->copy()->subDays($hMinBatal);
 @endphp
 <section class="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-6">
     <div class="card overflow-hidden">
@@ -89,8 +96,23 @@
         </div>
     </div>
 
+    {{-- Soft-lock: slot tanggal ditahan sementara sampai tenggat. Tampil hanya bagi pesanan yang masih menunggu DP dan belum punya bukti/pembayaran
+         (hard-lock). Tenggat ditampilkan dalam WIB; lewat tenggat tanpa pembayaran, pesanan dibatalkan otomatis dan slot dilepas. --}}
+    @if ($batasSoftLock)
+    <div id="batas-bayar-dp" class="rounded-2xl border border-gold/60 bg-burgundy text-white p-5 sm:p-6 shadow-lg shadow-burgundy/20" role="note" aria-labelledby="judulSoftLock">
+        <p id="judulSoftLock" class="text-gold tracking-[0.3em] text-xs uppercase mb-2">Slot Tanggal Dikunci Sementara</p>
+        <p class="text-sm text-white/85 leading-relaxed">Slot untuk <strong class="text-gold font-semibold">{{ tgl_long($p->tanggal_acara) }}</strong> ditahan untuk Anda. Kirim konfirmasi pembayaran DP ({{ rupiah($p->dpTarget()) }}) paling lambat:</p>
+        <p class="font-serif text-xl sm:text-2xl text-gold mt-2">{{ $batasSoftLock->copy()->timezone('Asia/Jakarta')->translatedFormat('l, j F Y, H:i') }} WIB</p>
+        <p class="text-xs text-white/70 leading-relaxed mt-3">Bila batas waktu terlewati tanpa pembayaran atau bukti transfer, pesanan dibatalkan otomatis dan slot tanggal dilepas untuk pelanggan lain. Setelah bukti pembayaran terkirim, slot Anda aman dan tidak dilepas otomatis.</p>
+        <a href="#konfirmasi-pembayaran" class="inline-block mt-4 text-xs font-medium text-gold underline underline-offset-4">Kirim bukti pembayaran DP</a>
+    </div>
+    @endif
+
     {{-- Checklist kesiapan acara: progress bar dan lini masa tahapan (baca-saja; dikelola tim kami). --}}
     @include('client._lini-masa', ['kesiapan' => $kesiapan])
+
+    {{-- Kotak diskusi pesanan (5D): riwayat pesan dengan tim kami dan form pesan baru. Partial: client/_diskusi-pesanan.blade.php --}}
+    @include('client._diskusi-pesanan')
 
     @if ($p->pembayaran->isNotEmpty())
     <div class="card overflow-hidden">
@@ -260,6 +282,20 @@
             </div>
         @endif
 
+        {{-- Keputusan terakhir admin atas pengajuan (bila tidak ada yang menunggu): ringkasan menonjol di atas form/penjelasan; rinciannya ada di riwayat. --}}
+        @php $rTerakhir = $riwayatR->first(); @endphp
+        @if (! $rMenunggu && $rTerakhir && $rTerakhir->status === \App\Models\PengajuanReschedule::DITOLAK)
+            <div class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">
+                <p class="font-semibold">Pengajuan terakhir Anda ditolak</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Tanggal acara Anda saat ini: {{ tgl_long($p->tanggal_acara) }}. Alasan dari tim kami ada pada riwayat di bawah.</p>
+            </div>
+        @elseif (! $rMenunggu && $rTerakhir && $rTerakhir->status === \App\Models\PengajuanReschedule::DISETUJUI)
+            <div class="mx-6 mt-6 rounded-xl bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-800">
+                <p class="font-semibold">Pengajuan terakhir Anda disetujui</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Tanggal acara Anda saat ini: {{ tgl_long($p->tanggal_acara) }}.</p>
+            </div>
+        @endif
+
         @if ($rMenunggu)
             <div class="mx-6 mt-6 mb-2 rounded-xl bg-ivory border border-gold/40 px-4 py-3 text-sm text-charcoal/80">
                 <p class="font-semibold text-burgundy">Menunggu tanggapan tim kami</p>
@@ -314,7 +350,7 @@
                         </div>
                     @elseif ($x->status === \App\Models\PengajuanReschedule::DISETUJUI)
                         <div class="mt-3 rounded-xl bg-green-50 border border-green-200 px-4 py-2.5 text-xs text-green-800">
-                            <p>Pengajuan disetujui{{ $x->diproses_pada ? ' pada ' . tgl($x->diproses_pada) : '' }}.</p>
+                            <p>Pengajuan disetujui{{ $x->diproses_pada ? ' pada ' . tgl($x->diproses_pada) : '' }}. Tanggal acara dipindahkan ke {{ tgl_long($x->tanggal_baru) }}.</p>
                             @if ($x->catatan_admin)<p class="mt-0.5 whitespace-pre-line">{{ $x->catatan_admin }}</p>@endif
                         </div>
                     @endif
@@ -325,6 +361,76 @@
         @endif
     </div>
     @endif
+
+    {{-- Pembatalan mandiri: form hanya saat semua syarat terpenuhi (lihat PembatalanMandiriService::alasanTidakBisa); selain itu penjelasan,
+         dan untuk pesanan Dibatalkan ringkasan alasan dan waktunya (WIB). Seluruh isi dari pengguna dicetak dengan {{ }} (ter-escape). --}}
+    <div id="batalkan-pesanan" class="card overflow-hidden scroll-mt-28">
+        <div class="px-6 py-4 border-b border-gold/20">
+            <h2 class="font-serif text-lg text-burgundy">Batalkan Pesanan</h2>
+            <p class="text-xs text-charcoal/60 mt-1">Pesanan dapat dibatalkan sendiri paling lambat H-{{ $hMinBatal }} sebelum acara, selama persiapan belum berjalan dan tidak ada pengajuan reschedule yang menunggu.</p>
+        </div>
+
+        @if ($galatBatal)
+            <div role="alert" class="mx-6 mt-6 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+                <p class="font-semibold">Pembatalan belum berhasil</p>
+                <p class="mt-0.5">{{ $errors->has('pembatalan') ? $errors->first('pembatalan') : 'Periksa kembali isian yang ditandai di bawah, lalu kirim ulang.' }}</p>
+            </div>
+        @endif
+
+        @if ($sudahBatal)
+            <div class="p-6 space-y-4">
+                <div class="rounded-xl bg-burgundy text-white px-5 py-4">
+                    <p class="text-xs uppercase tracking-[0.25em] text-gold">Status</p>
+                    <p class="font-serif text-xl mt-1">Pesanan ini telah dibatalkan{{ $p->dibatalkan_oleh === \App\Models\Pemesanan::DIBATALKAN_PELANGGAN ? ' atas permintaan Anda' : ($p->dibatalkan_oleh === \App\Models\Pemesanan::DIBATALKAN_SISTEM ? ' otomatis karena batas waktu pembayaran DP terlewati' : '') }}</p>
+                </div>
+                @if ($p->dibatalkan_pada || $p->alasan_batal)
+                    <dl class="text-sm">
+                        @if ($p->dibatalkan_pada)
+                            <div class="{{ $baris }}"><dt class="text-charcoal/60">Waktu pembatalan</dt><dd class="text-right font-medium">{{ $p->dibatalkan_pada->copy()->timezone('Asia/Jakarta')->translatedFormat('l, j F Y, H:i') }} WIB</dd></div>
+                        @endif
+                        @if ($p->alasan_batal)
+                            <div class="{{ $baris }}"><dt class="text-charcoal/60">Alasan pembatalan</dt><dd class="text-right whitespace-pre-line">{{ $p->alasan_batal }}</dd></div>
+                        @endif
+                    </dl>
+                @endif
+                <p class="text-xs text-charcoal/60 leading-relaxed">Tanggal acara {{ tgl_long($p->tanggal_acara) }} sudah dilepas dari jadwal kami.@if ($bayar > 0) Untuk pertanyaan seputar dana yang sudah dibayarkan, silakan hubungi kami lewat WhatsApp.@endif</p>
+            </div>
+        @elseif ($bisaBatal)
+            <form id="formBatal" method="POST" action="{{ route('pemesanan.batal.store', $p) }}" class="p-6 space-y-4" novalidate
+                  onsubmit="return confirm('Yakin ingin membatalkan pesanan ini? Pembatalan bersifat final dan tidak dapat dibatalkan kembali.');">
+                @csrf
+                <div class="rounded-xl bg-ivory border border-gold/30 p-4 text-xs space-y-1.5">
+                    <div class="flex justify-between gap-4"><span class="text-charcoal/60">Tanggal acara</span><span class="font-medium">{{ tgl_long($p->tanggal_acara) }}</span></div>
+                    <div class="flex justify-between gap-4"><span class="text-charcoal/60">Batas pembatalan mandiri (H-{{ $hMinBatal }})</span><span>{{ tgl_long($batasBatal) }}</span></div>
+                </div>
+                <p class="text-xs text-charcoal/70 leading-relaxed">Pembatalan bersifat final: pesanan berubah menjadi <strong>Dibatalkan</strong> dan tanggal acara dilepas untuk pelanggan lain. Bila Anda sudah membayar, perlakuan dana ditetapkan tim kami dan dapat ditanyakan lewat WhatsApp.</p>
+
+                <div>
+                    <label for="b_alasan" class="lbl">Alasan Pembatalan <span class="text-red-600">*</span></label>
+                    <textarea id="b_alasan" name="alasan_batal" rows="4" minlength="{{ \App\Services\PembatalanMandiriService::ALASAN_MIN }}" maxlength="{{ \App\Services\PembatalanMandiriService::ALASAN_MAKS }}" placeholder="Ceritakan singkat alasan Anda membatalkan pesanan" class="inp @error('alasan_batal') !border-red-400 @enderror" required>{{ old('alasan_batal') }}</textarea>
+                    <p class="mt-1 text-[11px] text-charcoal/50">Minimal {{ \App\Services\PembatalanMandiriService::ALASAN_MIN }} dan maksimal {{ \App\Services\PembatalanMandiriService::ALASAN_MAKS }} karakter.</p>
+                    @error('alasan_batal')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+
+                <div>
+                    <label for="b_paham" class="flex items-start gap-2.5 text-sm text-charcoal/80">
+                        <input id="b_paham" name="paham_batal" type="checkbox" value="1" class="mt-1 rounded border-gray-300" @checked(old('paham_batal')) required>
+                        <span>Saya memahami bahwa pembatalan ini bersifat final dan tanggal acara akan dilepas.</span>
+                    </label>
+                    @error('paham_batal')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
+                </div>
+
+                <button type="submit" class="btn btn-p w-full py-3 border border-gold/40">Batalkan Pesanan Saya</button>
+            </form>
+        @else
+            <div class="p-6 space-y-4">
+                <p class="rounded-xl bg-ivory border border-gold/30 px-4 py-3 text-xs leading-relaxed text-charcoal/70">{{ $alasanTidakBisaBatal }}</p>
+                @if ($p->masihBerjalan())
+                    <a href="{{ $p->waTanyaUrl() }}" target="_blank" rel="noopener" class="btn btn-o w-full py-3 text-sm">💬 Hubungi Admin via WhatsApp</a>
+                @endif
+            </div>
+        @endif
+    </div>
 
     {{-- Testimoni yang sudah dikirim untuk pesanan ini: status dan artinya bagi pelanggan, beserta isi yang ia tulis. --}}
     @if ($p->testimoni)
@@ -378,5 +484,15 @@
 @if ($galatReschedule)
 @push('scripts')
 <script>document.getElementById('ajukan-reschedule')?.scrollIntoView({ block: 'start' });</script>
+@endpush
+@endif
+@if ($errors->has('isi_diskusi'))
+@push('scripts')
+<script>document.getElementById('diskusi-pesanan')?.scrollIntoView({ block: 'start' });</script>
+@endpush
+@endif
+@if ($galatBatal)
+@push('scripts')
+<script>document.getElementById('batalkan-pesanan')?.scrollIntoView({ block: 'start' });</script>
 @endpush
 @endif

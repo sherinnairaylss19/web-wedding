@@ -31,6 +31,9 @@
             @if ($p->catatan)<div class="sm:col-span-2">{!! $info('Catatan (pesanan lama)', e($p->catatan)) !!}</div>@endif
         </dl></div>
 
+    {{-- Antrean pengajuan reschedule dari pelanggan (5C-admin): tinjau lalu setujui (tanggal acara pindah) atau tolak (dengan alasan). Partial: admin/pemesanan/_pengajuan-reschedule.blade.php --}}
+    @include('admin.pemesanan._pengajuan-reschedule')
+
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Rincian Layanan</h2></div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan</th><th class="text-right">Subtotal</th></tr></thead><tbody>
             @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
@@ -40,6 +43,9 @@
 
     {{-- Checklist kesiapan acara (5F-2): progres + kelola tahapan. Partial: admin/pemesanan/_checklist-kesiapan.blade.php --}}
     @include('admin.pemesanan._checklist-kesiapan')
+
+    {{-- Kotak diskusi pesanan (5D): riwayat pesan dengan pelanggan + form balasan / catatan. Partial: admin/pemesanan/_diskusi-pesanan.blade.php --}}
+    @include('admin.pemesanan._diskusi-pesanan')
 
     {{-- Konfirmasi pembayaran dari pelanggan (bukti transfer/VA). Belum dihitung sebagai pembayaran sampai diterima di sini.
          Galat dari KonfirmasiPembayaranService / controller memakai kunci 'konfirmasi' dan 'alasan_tolak'; keduanya ditampilkan di kartu ini. --}}
@@ -185,6 +191,9 @@
 </div>
 
 <div class="space-y-6">
+    {{-- Status kunci jadwal (Soft-Lock / Menunggu DP + tenggat vs Terkunci Konfirmasi) dan keterisian kuota tanggal acara (5B-admin). Partial: admin/pemesanan/_kunci-jadwal.blade.php --}}
+    @include('admin.pemesanan._kunci-jadwal')
+
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Status Pemesanan</h2></div>
         <form method="POST" action="{{ route('admin.pemesanan.status', $p) }}" class="p-6 space-y-3">@csrf @method('PATCH')
             <select name="status_pemesanan" id="selStatus" class="inp">@foreach (['Menunggu Konfirmasi', 'Dikonfirmasi', 'Selesai', 'Dibatalkan'] as $s)<option @selected($s === $p->status_pemesanan)>{{ $s }}</option>@endforeach</select>
@@ -327,6 +336,8 @@
 @endsection
 @push('scripts')
 <script>
+@if ($errors->hasAny(['pengajuan', 'catatan_admin', 'alasan_penolakan']))document.getElementById('pengajuan-reschedule')?.scrollIntoView({ block: 'start' });@endif
+@if ($errors->has('isi_diskusi'))document.getElementById('diskusi-pesanan')?.scrollIntoView({ block: 'start' });@endif
 const selStatus = document.getElementById('selStatus'), boxBatal = document.getElementById('boxBatal');
 if (selStatus && boxBatal) selStatus.onchange = () => boxBatal.classList.toggle('hidden', selStatus.value !== 'Dibatalkan');
 
