@@ -48,5 +48,6 @@ class DatabaseSeeder extends Seeder
             if (!$p->pembayaran()->exists()) $p->pembayaran()->create(['jenis_pembayaran' => 'Pelunasan', 'metode_bayar' => 'Transfer', 'nominal' => $l->harga, 'tanggal_bayar' => now()->subMonths($i + 2)]);
             Testimoni::firstOrCreate(['pemesanan_id' => $p->id], ['rating' => $rating, 'isi' => $isi, 'status_tampil' => 'Tampil']);
         }
+        $this->call(BenefitLayananSeeder::class);
     }
 }
