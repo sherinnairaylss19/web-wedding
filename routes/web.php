@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [PublicController::class, 'beranda'])->name('beranda');
 Route::redirect('/ikes_gallery', '/'); // link lama tetap berfungsi
 Route::get('/katalog', [PublicController::class, 'katalog'])->name('katalog');
+Route::get('/katalog/{layanan}', [PublicController::class, 'layanan'])->name('layanan.detail');
 Route::get('/gallery', [PublicController::class, 'gallery'])->name('gallery');
 Route::get('/profil', [PublicController::class, 'profil'])->name('profil');
 
@@ -133,6 +134,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('galeri/{galeri}/aktif', [Admin\GaleriController::class, 'aktif'])->name('galeri.aktif');
         Route::resource('galeri', Admin\GaleriController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::patch('layanan/{layanan}/aktif', [Admin\LayananController::class, 'aktif'])->name('layanan.aktif');
+        Route::delete('layanan/foto/{foto}', [Admin\LayananController::class, 'hapusFoto'])->name('layanan.foto.destroy');
         Route::resource('layanan', Admin\LayananController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::resource('klien', Admin\KlienController::class)->only(['index', 'update']);
         Route::get('testimoni', [Admin\TestimoniController::class, 'index'])->name('testimoni.index');

@@ -19,6 +19,13 @@ class PublicController extends Controller
         return view('client.katalog', ['layanan' => Layanan::aktif()->orderBy('kategori', 'desc')->orderBy('harga')->get()]);
     }
 
+    public function layanan(Layanan $layanan)
+    {
+        abort_unless($layanan->aktif, 404);   
+        $layanan->load('fotos');
+        return view('client.layanan-detail', ['layanan' => $layanan]);
+    }
+
     public function gallery()
     {
         // Foto karya Ike's Gallery yang diunggah admin (Admin\GaleriController). Tidak ada foto stok sebagai cadangan.

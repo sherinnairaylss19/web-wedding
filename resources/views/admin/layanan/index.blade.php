@@ -11,7 +11,7 @@
             <td><span class="badge {{ $l->aktif ? 'b-green' : 'b-gray' }}">{{ $l->aktif ? 'Aktif' : 'Nonaktif' }}</span></td>
             <td class="max-w-xs text-charcoal/70 text-xs">{{ $l->deskripsi }}@if (count($l->daftar_benefit))<span class="block mt-1 text-[11px] text-burgundy/70">✓ {{ count($l->daftar_benefit) }} benefit termasuk</span>@endif</td>
             <td class="text-right whitespace-nowrap">
-                <button type="button" class="btn btn-o btn-sm js-edit" data-l="{{ json_encode(array_merge($l->only(['id', 'nama', 'kategori', 'deskripsi', 'harga', 'satuan', 'tipe_harga', 'catatan_harga', 'label', 'unggulan', 'urutan']), ['benefit' => $l->daftar_benefit])) }}">Ubah</button>
+                <button type="button" class="btn btn-o btn-sm js-edit" data-l="{{ json_encode(array_merge($l->only(['id', 'nama', 'kategori', 'deskripsi', 'harga', 'satuan', 'tipe_harga', 'catatan_harga', 'label', 'unggulan', 'urutan']), ['benefit' => $l->daftar_benefit, 'galeri' => $l->fotos->map(fn ($f) => ['id' => $f->id, 'url' => $f->url])->values()])) }}">Ubah</button>
                 <form method="POST" action="{{ route('admin.layanan.aktif', $l) }}" class="inline" @if ($l->aktif) onsubmit="return confirm('Sembunyikan layanan ini dari katalog? Pesanan lama tidak terpengaruh.')" @endif>@csrf @method('PATCH')<button class="btn btn-o btn-sm">{{ $l->aktif ? 'Nonaktifkan' : 'Aktifkan' }}</button></form>
                 <form method="POST" action="{{ route('admin.layanan.destroy', $l) }}" class="inline" onsubmit="return confirm('Hapus layanan ini dari katalog?')">@csrf @method('DELETE')<button class="btn btn-r btn-sm">Hapus</button></form></td></tr>
     @endforeach
@@ -48,8 +48,20 @@
             <div><label class="lbl">Urutan</label><input name="urutan" id="urutan" type="number" min="0" max="65535" value="0" class="inp"></div></div>
         <p class="text-[11px] text-charcoal/50 -mt-2">Beranda menampilkan maksimal {{ \App\Models\Layanan::MAKS_UNGGULAN }} layanan aktif yang ditandai unggulan, diurutkan dari angka urutan terkecil. Label hanya teks lencana dan tidak memengaruhi urutan.</p>
         <div><label class="lbl">Foto Layanan (maks. 2 MB)</label><input name="foto" type="file" accept="image/*" class="text-xs"></div>
+        <fieldset class="rounded-xl border border-gold/30 bg-ivory/60 p-4">
+    <legend class="px-2 text-xs font-semibold uppercase tracking-wide text-burgundy">Foto Tambahan (Galeri Layanan)</legend>
+    <div id="galeri-lama" class="flex flex-wrap gap-3 mb-3"></div>
+    <input name="galeri[]" type="file" accept="image/*" multiple class="text-xs">
+    <p class="text-[11px] text-charcoal/50 mt-2">Bisa memilih beberapa foto sekaligus. Maksimal {{ \App\Models\Layanan::MAKS_FOTO }} foto per layanan, 2 MB per foto. Foto di atas adalah foto sampul, foto tambahan tampil di halaman detail.</p>
+</fieldset>
+
         <button class="btn btn-p w-full py-3">Simpan</button>
     </form></div></div>
+    <form id="hapus-foto" method="POST" class="hidden">
+    @csrf
+    @method('DELETE')
+</form>
+
 @endsection
 @push('scripts')
 <script>
@@ -66,6 +78,13 @@ function addBenefit(nilai) {
     row.append(inp, del); benefitList.append(row);
 }
 document.getElementById('benefit-add').onclick = () => { addBenefit(''); benefitList.lastElementChild.querySelector('input').focus(); };
+function hapusFoto(id) {
+    if (!confirm('Hapus foto ini?')) return;
+    const h = document.getElementById('hapus-foto');
+    h.action = base + '/foto/' + id;
+    h.submit();
+}
+
 function open_(l) {
     f.reset(); document.getElementById('mt').textContent = l ? 'Ubah Layanan' : 'Tambah Layanan';
     f.action = l ? base + '/' + l.id : store; document.getElementById('spoof').innerHTML = l ? '<input type="hidden" name="_method" value="PUT">' : '';
@@ -76,6 +95,15 @@ function open_(l) {
     if (!benefitList.children.length) addBenefit('');
     document.getElementById('unggulan').checked = !!(l && l.unggulan);
     document.getElementById('urutan').value = l ? (l.urutan ?? 0) : 0;
+    const galeriLama = document.getElementById('galeri-lama'); galeriLama.innerHTML = '';
+((l && l.galeri) || []).forEach(g => {
+    const w = document.createElement('div'); w.className = 'relative';
+    const im = document.createElement('img'); im.src = g.url; im.className = 'w-20 h-20 rounded-lg object-cover border border-gold/30';
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Hapus foto');
+    x.className = 'absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white text-sm leading-none';
+    x.onclick = () => hapusFoto(g.id);
+    w.append(im, x); galeriLama.append(w);
+});
     openModal('m');
 }
 document.getElementById('add').onclick = () => open_(null);

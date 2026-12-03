@@ -72,7 +72,7 @@
 
         <div class="mt-4 flex flex-col gap-2">
             <a data-aksi="pesan" href="{{ route('pemesanan.create', ['layanan' => $p->id]) }}" class="text-center text-sm font-medium bg-burgundy hover:bg-burgundy-light text-white px-4 py-2.5 rounded-full transition">Pesan Sekarang</a>
-            <a data-aksi="konsultasi" href="{{ $urlKonsultasi }}" target="_blank" rel="noopener" class="text-center text-sm font-medium border border-gold text-burgundy hover:bg-gold/10 px-4 py-2.5 rounded-full transition">{{ $fleksibel ? 'Konsultasi & Sesuaikan Harga' : 'Konsultasi Paket' }}</a>
+            <a data-aksi="detail" href="{{ route('layanan.detail', $p) }}" class="text-center text-sm font-medium border border-gold text-burgundy hover:bg-gold/10 px-4 py-2.5 rounded-full transition">Lihat Layanan</a>
         </div>
     </div>
 </article>
