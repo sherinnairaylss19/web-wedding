@@ -89,4 +89,14 @@ class Layanan extends Model
         if (str_starts_with($f, 'photo-')) return "https://images.unsplash.com/{$f}?auto=format&fit=crop&w=800&q=70";
         return asset('storage/' . $f);
     }
+
+    public const MAKS_FOTO = 10;
+    public function fotos() { return $this->hasMany(LayananFoto::class); }
+    /** Semua URL foto untuk halaman detail: foto sampul dulu, lalu foto galeri menurut urutan. */
+    public function getSemuaFotoAttribute(): array
+    {
+        $urls = $this->foto_url ? [$this->foto_url] : [];
+        foreach ($this->fotos->sortBy([['urutan', 'asc'], ['id', 'asc']]) as $f) $urls[] = $f->url;
+        return $urls;
+    }
 }

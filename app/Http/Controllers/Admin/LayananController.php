@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Layanan;
+use App\Models\LayananFoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+
 
 /** UC-07: tambah, ubah, hapus layanan (termasuk benefit layanan dan fleksibilitas harga). */
 class LayananController extends Controller
@@ -27,12 +29,16 @@ class LayananController extends Controller
             'unggulan' => 'nullable|boolean',
             'urutan' => 'nullable|integer|min:0|max:65535',
             'foto' => 'nullable|image|max:2048',
+            'galeri' => 'nullable|array|max:' . Layanan::MAKS_FOTO,
+            'galeri.*' => 'image|max:2048',
         ];
     }
 
     /** Checkbox yang tidak dicentang tidak terkirim sama sekali, jadi nilainya dibaca dari boolean(); urutan kosong = 0. */
     private function normalisasi(Request $request, array $d): array
     {
+        unset($d['galeri']);
+
         $d['satuan'] = $d['satuan'] ?? '';
         // Jenis harga kosong = harga tetap (perilaku semua layanan lama); catatan kosong disimpan sebagai null.
         $d['tipe_harga'] = $d['tipe_harga'] ?? Layanan::HARGA_TETAP;
@@ -46,14 +52,15 @@ class LayananController extends Controller
 
     public function index()
     {
-        return view('admin.layanan.index', ['daftar' => Layanan::orderBy('kategori', 'desc')->orderBy('nama')->get()]);
+        return view('admin.layanan.index', ['daftar' => Layanan::with('fotos')->orderBy('kategori', 'desc')->orderBy('nama')->get()]);
     }
 
     public function store(Request $request)
     {
         $d = $this->normalisasi($request, $request->validate($this->rules()));
         if ($request->hasFile('foto')) $d['foto'] = $request->file('foto')->store('layanan', 'public');
-        Layanan::create($d);
+        $layanan = Layanan::create($d);
+        $this->simpanGaleri($request, $layanan);
         return back()->with('ok', 'Layanan ditambahkan.');
     }
 
@@ -67,6 +74,8 @@ class LayananController extends Controller
             unset($d['foto']);
         }
         $layanan->update($d);
+        $this->simpanGaleri($request, $layanan);
+
         return back()->with('ok', 'Layanan diperbarui.');
     }
 
@@ -84,7 +93,30 @@ class LayananController extends Controller
         if (\App\Models\DetailPemesanan::where('layanan_id', $layanan->id)->exists()) {
             return back()->withErrors(['hapus' => 'Layanan sudah dipakai pada pemesanan sehingga tidak dapat dihapus. Gunakan tombol Nonaktifkan agar tidak tampil di katalog.']);
         }
+        foreach ($layanan->fotos as $f) $this->hapusBerkas($f->path);
         $layanan->delete();
         return back()->with('ok', 'Layanan dihapus.');
+    }
+
+    private function simpanGaleri(Request $request, Layanan $layanan): void
+    {
+        if (!$request->hasFile('galeri')) return;
+        $sisa = max(0, Layanan::MAKS_FOTO - $layanan->fotos()->count());
+        $urutan = (int) $layanan->fotos()->max('urutan');
+        foreach (array_slice($request->file('galeri'), 0, $sisa) as $berkas) {
+            $layanan->fotos()->create(['path' => $berkas->store('layanan/galeri', 'public'), 'urutan' => ++$urutan]);
+            }
+    }
+
+    private function hapusBerkas(string $path): void
+    {
+        if (!str_starts_with($path, 'photo-') && !str_starts_with($path, 'http')) Storage::disk('public')->delete($path);
+    }
+
+    public function hapusFoto(LayananFoto $foto)
+    {
+        $this->hapusBerkas($foto->path);
+        $foto->delete();
+        return back()->with('ok', 'Foto dihapus.');
     }
 }
