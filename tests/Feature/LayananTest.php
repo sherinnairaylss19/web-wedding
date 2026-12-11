@@ -252,6 +252,25 @@ class LayananTest extends TestCase
         $this->assertDatabaseCount('layanan', 0);
     }
 
+    public function test_admin_menyimpan_dan_menghapus_harga_normal(): void
+    {
+        $this->actingAs($this->admin());
+
+        // Harga normal harus lebih besar dari harga jual
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['harga_normal' => 1500000]))->assertSessionHasErrors('harga_normal');
+        $this->assertDatabaseCount('layanan', 0);
+
+        $this->from('/admin/layanan')->post('/admin/layanan', $this->valid(['harga_normal' => 2000000]))->assertSessionHasNoErrors();
+        $l = Layanan::firstOrFail();
+        $this->assertSame(2000000, $l->harga_normal);
+        $this->assertSame(25, $l->persen_hemat);
+
+        // Dikosongkan: diskon hilang
+        $this->from('/admin/layanan')->put("/admin/layanan/{$l->id}", $this->valid(['harga_normal' => '']))->assertSessionHasNoErrors();
+        $this->assertNull($l->fresh()->harga_normal);
+        $this->assertFalse($l->fresh()->ada_diskon);
+    }
+
     public function test_data_tidak_valid_kembali_ke_form_dan_tidak_disimpan(): void
     {
         $this->actingAs($this->admin());

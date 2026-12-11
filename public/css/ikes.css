@@ -21,6 +21,18 @@ body { font-family: 'Poppins', sans-serif; background: var(--ivory); color: var(
 .card-lift { transition: transform .25s ease, box-shadow .25s ease; }
 .card-lift:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(74, 14, 23, .15); }
 
+/* Kartu paket: polos, baru berwarna dan beranimasi saat diklik */
+.paket-kartu { background: #fff; border: 1px solid rgba(212, 175, 55, .3); cursor: pointer; transition: background-color .25s ease, border-color .25s ease, box-shadow .25s ease; }
+.paket-kartu.dipilih { background: #fcf4f5; border-color: #800020; box-shadow: 0 0 0 1px #800020, 0 14px 30px rgba(74, 14, 23, .15); animation: paketDipilih .35s ease; }
+.paket-tombol { border: 1px solid var(--gold); color: var(--burgundy); transition: background-color .25s ease, color .25s ease, border-color .25s ease, transform .15s ease; }
+.paket-kartu.dipilih .paket-tombol[data-aksi="pesan"], .paket-tombol.diklik, .paket-tombol:active { background: #800020; border-color: #800020; color: #fff; }
+.paket-tombol:active { transform: scale(.95); }
+.paket-tombol.diklik { animation: paketDipilih .35s ease; }
+.paket-panah { display: none; }
+.paket-kartu.dipilih .paket-tombol[data-aksi="pesan"] .paket-panah, .paket-tombol.diklik .paket-panah { display: grid; }
+@keyframes paketDipilih { 50% { transform: scale(1.025); } }
+@media (prefers-reduced-motion: reduce) { .paket-kartu.dipilih, .paket-tombol.diklik { animation: none; } }
+
 /* Animasi muncul */
 .fade-in { animation: fadeIn .5s ease both; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

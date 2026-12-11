@@ -20,6 +20,7 @@ class LayananController extends Controller
             'kategori' => ['required', Rule::in(['Wedding', 'Catering'])],
             'deskripsi' => 'required|string|max:1000',
             'harga' => 'required|integer|min:1',
+            'harga_normal' => 'nullable|integer|gt:harga',
             'satuan' => 'nullable|string|max:30',
             'tipe_harga' => ['nullable', Rule::in(array_keys(Layanan::TIPE_HARGA))],
             'catatan_harga' => 'nullable|string|max:255',
@@ -34,12 +35,19 @@ class LayananController extends Controller
         ];
     }
 
+    private function pesan(): array
+    {
+        return ['harga_normal.gt' => 'Harga normal (coret) harus lebih besar dari harga jual.'];
+    }
+
     /** Checkbox yang tidak dicentang tidak terkirim sama sekali, jadi nilainya dibaca dari boolean(); urutan kosong = 0. */
     private function normalisasi(Request $request, array $d): array
     {
         unset($d['galeri']);
 
         $d['satuan'] = $d['satuan'] ?? '';
+        // Harga normal (coret) kosong = tanpa diskon.
+        $d['harga_normal'] = $d['harga_normal'] ?? null;
         // Jenis harga kosong = harga tetap (perilaku semua layanan lama); catatan kosong disimpan sebagai null.
         $d['tipe_harga'] = $d['tipe_harga'] ?? Layanan::HARGA_TETAP;
         $d['catatan_harga'] = isset($d['catatan_harga']) && trim($d['catatan_harga']) !== '' ? trim($d['catatan_harga']) : null;
@@ -57,7 +65,7 @@ class LayananController extends Controller
 
     public function store(Request $request)
     {
-        $d = $this->normalisasi($request, $request->validate($this->rules()));
+        $d = $this->normalisasi($request, $request->validate($this->rules(), $this->pesan()));
         if ($request->hasFile('foto')) $d['foto'] = $request->file('foto')->store('layanan', 'public');
         $layanan = Layanan::create($d);
         $this->simpanGaleri($request, $layanan);
@@ -66,7 +74,7 @@ class LayananController extends Controller
 
     public function update(Request $request, Layanan $layanan)
     {
-        $d = $this->normalisasi($request, $request->validate($this->rules()));
+        $d = $this->normalisasi($request, $request->validate($this->rules(), $this->pesan()));
         if ($request->hasFile('foto')) {
             if ($layanan->foto && !str_starts_with($layanan->foto, 'photo-') && !str_starts_with($layanan->foto, 'http')) Storage::disk('public')->delete($layanan->foto);
             $d['foto'] = $request->file('foto')->store('layanan', 'public');

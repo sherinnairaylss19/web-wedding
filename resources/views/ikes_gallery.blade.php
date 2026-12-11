@@ -52,13 +52,13 @@
 <div class="bg-burgundy-dark text-white/90 text-xs">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row items-center justify-between gap-2">
     <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
-      <a href="tel:+6281318713987" class="flex items-center gap-2 hover:text-gold transition">
+      <a href="{{ wa_admin_url("Halo Ike's Gallery, saya ingin bertanya.") }}" target="_blank" rel="noopener" class="flex items-center gap-2 hover:text-gold transition">
         <svg class="w-3.5 h-3.5 text-gold" fill="currentColor" viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 006.6 6.6l2.2-2.2a1 1 0 011-.25c1.1.37 2.3.57 3.6.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1z"/></svg>
-        +62-813-1871-3987
+        {{ config('ikes.phone') }}
       </a>
-      <a href="mailto:ayantiwedding@gmail.com" class="flex items-center gap-2 hover:text-gold transition">
+      <a href="mailto:{{ config('ikes.email') }}" class="flex items-center gap-2 hover:text-gold transition">
         <svg class="w-3.5 h-3.5 text-gold" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
-        ayantiwedding@gmail.com
+        {{ config('ikes.email') }}
       </a>
     </div>
     <div class="flex items-center gap-4">
@@ -290,8 +290,8 @@
     </div>
     <div class="text-sm space-y-2">
       <p class="font-medium text-white mb-3 tracking-wide">Kontak</p>
-      <p>📞 +62-813-1871-3987</p>
-      <p>✉️ ayantiwedding@gmail.com</p>
+      <p>📞 {{ config('ikes.phone') }}</p>
+      <p>✉️ {{ config('ikes.email') }}</p>
     </div>
     <div class="text-sm space-y-2">
       <p class="font-medium text-white mb-3 tracking-wide">Navigasi</p>
@@ -305,7 +305,7 @@
 </footer>
 
 <!-- Tombol WhatsApp melayang -->
-<a id="floatWa" href="#pesan" aria-label="Konsultasi" class="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-burgundy border-2 border-gold text-gold flex items-center justify-center shadow-xl hover:scale-110 transition">
+<a id="floatWa" href="{{ wa_admin_url("Halo Ike's Gallery, saya ingin konsultasi.") }}" target="_blank" rel="noopener" aria-label="Konsultasi" class="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-burgundy border-2 border-gold text-gold flex items-center justify-center shadow-xl hover:scale-110 transition">
   <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M17.5 14.4c-.3-.15-1.75-.86-2-.96-.27-.1-.47-.15-.67.15-.2.3-.77.96-.94 1.16-.17.2-.35.22-.65.07a8.2 8.2 0 01-2.4-1.48 9 9 0 01-1.66-2.07c-.17-.3 0-.46.13-.6.13-.14.3-.35.45-.52.15-.18.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.6-.9-2.2-.24-.58-.49-.5-.67-.5h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.7.3 1.26.49 1.69.62.7.23 1.35.2 1.86.12.57-.08 1.75-.72 2-1.41.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35zM12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2z"/></svg>
 </a>
 

@@ -352,6 +352,6 @@ class Pemesanan extends Model
             // Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan (di daftar layanan).
             . ($this->catatan ? "\n*Catatan*: {$this->catatan}" : '')
             . "\n\nMohon informasinya. Terima kasih 🙏";
-        return 'https://wa.me/' . config('ikes.wa_number') . '?text=' . rawurlencode($msg);
+        return wa_admin_url($msg);
     }
 }

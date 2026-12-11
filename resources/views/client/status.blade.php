@@ -85,6 +85,10 @@
                 <div class="{{ $baris }}"><dt class="text-charcoal/60">Sudah Dibayar</dt><dd class="text-right font-medium text-green-700">{{ rupiah($bayar) }}</dd></div>
                 <div class="flex justify-between items-center pt-4"><dt class="font-medium text-burgundy">Sisa Tagihan</dt><dd class="font-serif text-2xl text-burgundy">{{ rupiah($sisa) }}</dd></div>
             </dl>
+            @if ($p->petaUrl())
+                <p class="mt-5 mb-2 text-xs uppercase tracking-wider text-charcoal/50">Titik Lokasi Acara</p>
+                <x-peta-lihat :lat="$p->lokasi_lat" :lng="$p->lokasi_lng" />
+            @endif
             @if ($p->status_pemesanan === 'Dibatalkan')
                 @if ($bayar > 0)<p class="mt-5 rounded-xl bg-ivory border border-gold/30 p-4 text-xs text-charcoal/70">Pesanan ini dibatalkan. Dana yang sudah dikembalikan kepada Anda: <strong class="text-burgundy">{{ rupiah($kembali) }}</strong>. Untuk pertanyaan seputar pengembalian dana, silakan hubungi kami lewat WhatsApp.</p>@endif
             @elseif ($sisa > 0)

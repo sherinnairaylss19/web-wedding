@@ -31,3 +31,19 @@ if (!function_exists('normalisasi_hp')) {
         return $d;
     }
 }
+if (!function_exists('wa_url')) {
+    /** Tautan click-to-chat ke sebuah nomor (dinormalkan ke 62...), atau null bila nomornya kosong. */
+    function wa_url($nomor, ?string $pesan = null): ?string
+    {
+        $n = normalisasi_hp($nomor);
+        if ($n === '') return null;
+        return 'https://wa.me/' . $n . (filled($pesan) ? '?text=' . rawurlencode($pesan) : '');
+    }
+}
+if (!function_exists('wa_admin_url')) {
+    /** Tautan click-to-chat ke WhatsApp resmi Ike's Gallery (config ikes.wa_number). */
+    function wa_admin_url(?string $pesan = null): string
+    {
+        return (string) wa_url(config('ikes.wa_number'), $pesan);
+    }
+}

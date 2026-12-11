@@ -14,6 +14,7 @@
         'cariUrl' => route('peta.cari', [], false),
         'alamatUrl' => route('peta.alamat', [], false),
         'geocoder' => (bool) config('ikes.geocoder.aktif'),
+        'langsungUrl' => config('ikes.geocoder.url'),          // cadangan bila server gagal menghubungi Nominatim
         'pusat' => config('ikes.map'),
     ];
     // Baris layanan: nilai lama (old) dengan indeks aslinya, agar pesan error items.{i}.* tetap cocok; atau satu baris awal.
@@ -138,7 +139,7 @@
 // Konfigurasi peta; URL relatif agar tetap sama-origin walau APP_URL berbeda dari alamat yang dibuka di browser.
 window.IKES_PETA = @json($petaCfg);
 </script>
-<script src="{{ asset('js/peta-picker.js') }}" defer></script>
+<script src="{{ asset('js/peta-picker.js') }}?v={{ filemtime(public_path('js/peta-picker.js')) }}" defer></script>
 <script>
 (() => {
     const rowsEl = document.getElementById('rows'), tpl = document.getElementById('tplRow'), addBtn = document.getElementById('addRow');

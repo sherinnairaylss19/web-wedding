@@ -7,11 +7,11 @@
         <tr class="{{ $l->aktif ? '' : 'opacity-60' }}"><td><div class="w-14 h-14 rounded-lg img-fallback overflow-hidden">@if ($l->foto_url)<img src="{{ $l->foto_url }}" class="w-full h-full object-cover" onerror="this.remove()">@endif</div></td>
             <td class="font-medium text-burgundy">{{ $l->nama }} @if ($l->label)<span class="badge b-amber ml-1">{{ $l->label }}</span>@endif @if ($l->unggulan)<span class="badge b-blue ml-1" title="Tampil di beranda (urutan {{ $l->urutan }})">★ Beranda #{{ $l->urutan }}</span>@endif</td>
             <td><span class="badge {{ $l->kategori === 'Wedding' ? 'b-blue' : 'b-green' }}">{{ $l->kategori }}</span></td>
-            <td class="whitespace-nowrap">@if ($l->harga_mulai_dari)<span class="block text-[10px] uppercase tracking-wide text-gold-dark">Mulai dari</span>@endif{{ rupiah($l->harga) }} <span class="text-xs text-charcoal/50">{{ $l->satuan }}</span>@if ($l->catatan_harga)<span class="block text-[11px] text-charcoal/50 max-w-[12rem] whitespace-normal">{{ $l->catatan_harga }}</span>@endif</td>
+            <td class="whitespace-nowrap">@if ($l->harga_mulai_dari)<span class="block text-[10px] uppercase tracking-wide text-gold-dark">Mulai dari</span>@endif @if ($l->ada_diskon)<del class="block text-[11px] text-charcoal/40">{{ rupiah($l->harga_normal) }}</del>@endif{{ rupiah($l->harga) }} <span class="text-xs text-charcoal/50">{{ $l->satuan }}</span>@if ($l->catatan_harga)<span class="block text-[11px] text-charcoal/50 max-w-[12rem] whitespace-normal">{{ $l->catatan_harga }}</span>@endif</td>
             <td><span class="badge {{ $l->aktif ? 'b-green' : 'b-gray' }}">{{ $l->aktif ? 'Aktif' : 'Nonaktif' }}</span></td>
             <td class="max-w-xs text-charcoal/70 text-xs">{{ $l->deskripsi }}@if (count($l->daftar_benefit))<span class="block mt-1 text-[11px] text-burgundy/70">✓ {{ count($l->daftar_benefit) }} benefit termasuk</span>@endif</td>
             <td class="text-right whitespace-nowrap">
-                <button type="button" class="btn btn-o btn-sm js-edit" data-l="{{ json_encode(array_merge($l->only(['id', 'nama', 'kategori', 'deskripsi', 'harga', 'satuan', 'tipe_harga', 'catatan_harga', 'label', 'unggulan', 'urutan']), ['benefit' => $l->daftar_benefit, 'galeri' => $l->fotos->map(fn ($f) => ['id' => $f->id, 'url' => $f->url])->values()])) }}">Ubah</button>
+                <button type="button" class="btn btn-o btn-sm js-edit" data-l="{{ json_encode(array_merge($l->only(['id', 'nama', 'kategori', 'deskripsi', 'harga', 'harga_normal', 'satuan', 'tipe_harga', 'catatan_harga', 'label', 'unggulan', 'urutan']), ['benefit' => $l->daftar_benefit, 'galeri' => $l->fotos->map(fn ($f) => ['id' => $f->id, 'url' => $f->url])->values()])) }}">Ubah</button>
                 <form method="POST" action="{{ route('admin.layanan.aktif', $l) }}" class="inline" @if ($l->aktif) onsubmit="return confirm('Sembunyikan layanan ini dari katalog? Pesanan lama tidak terpengaruh.')" @endif>@csrf @method('PATCH')<button class="btn btn-o btn-sm">{{ $l->aktif ? 'Nonaktifkan' : 'Aktifkan' }}</button></form>
                 <form method="POST" action="{{ route('admin.layanan.destroy', $l) }}" class="inline" onsubmit="return confirm('Hapus layanan ini dari katalog?')">@csrf @method('DELETE')<button class="btn btn-r btn-sm">Hapus</button></form></td></tr>
     @endforeach
@@ -28,12 +28,13 @@
         <fieldset class="rounded-xl border border-gold/30 bg-ivory/60 p-4 space-y-4">
             <legend class="px-2 text-xs font-semibold uppercase tracking-wide text-burgundy">Harga &amp; Fleksibilitas</legend>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div><label class="lbl">Harga Dasar (Rp)</label><input name="harga" id="harga" type="number" min="1" class="inp" required></div>
+                <div><label class="lbl">Harga Jual (Rp)</label><input name="harga" id="harga" type="number" min="1" class="inp" required></div>
+                <div><label class="lbl">Harga Normal / Coret (opsional)</label><input name="harga_normal" id="harga_normal" type="number" min="1" class="inp" placeholder="Kosongkan bila tanpa diskon"></div>
                 <div><label class="lbl">Satuan Harga</label><input name="satuan" id="satuan" list="opsi-satuan" maxlength="30" class="inp" placeholder="/pax, /paket, / porsi (kosong = paket)"><datalist id="opsi-satuan"><option value="/pax"><option value="/paket"><option value="/ porsi"></datalist></div></div>
             <div><label class="lbl">Jenis Harga</label>
                 <select name="tipe_harga" id="tipe_harga" class="inp">@foreach (\App\Models\Layanan::TIPE_HARGA as $k => $nama)<option value="{{ $k }}">{{ $nama }}</option>@endforeach</select></div>
             <div><label class="lbl">Catatan Penyesuaian Harga (opsional)</label><input name="catatan_harga" id="catatan_harga" maxlength="255" class="inp" placeholder="Contoh: Bisa disesuaikan jumlah tamu &amp; menu"></div>
-            <p class="text-[11px] text-charcoal/50">Harga dasar adalah angka yang dipakai untuk menghitung pesanan dan invoice. Jenis harga dan catatan hanya keterangan bagi pelanggan; keduanya tidak mengubah perhitungan.</p>
+            <p class="text-[11px] text-charcoal/50">Harga jual adalah angka yang dipakai untuk menghitung pesanan dan invoice. Harga normal (harus lebih besar dari harga jual) tampil dicoret beserta persen hemat. Harga normal, jenis harga, dan catatan hanya keterangan bagi pelanggan; tidak mengubah perhitungan.</p>
         </fieldset>
 
         <fieldset class="rounded-xl border border-gold/30 bg-ivory/60 p-4">
@@ -88,7 +89,7 @@ function hapusFoto(id) {
 function open_(l) {
     f.reset(); document.getElementById('mt').textContent = l ? 'Ubah Layanan' : 'Tambah Layanan';
     f.action = l ? base + '/' + l.id : store; document.getElementById('spoof').innerHTML = l ? '<input type="hidden" name="_method" value="PUT">' : '';
-    ['nama', 'kategori', 'satuan', 'harga', 'deskripsi', 'label', 'catatan_harga'].forEach(k => document.getElementById(k).value = l ? (l[k] ?? '') : '');
+    ['nama', 'kategori', 'satuan', 'harga', 'harga_normal', 'deskripsi', 'label', 'catatan_harga'].forEach(k => document.getElementById(k).value = l ? (l[k] ?? '') : '');
     document.getElementById('tipe_harga').value = (l && l.tipe_harga) ? l.tipe_harga : 'tetap';
     benefitList.innerHTML = '';
     ((l && l.benefit) || []).forEach(b => addBenefit(b));

@@ -3,6 +3,8 @@
 @section('content')
 @php
     $k = $p->klien; $sisa = $p->sisa(); $bayar = $p->terbayar();
+    // WhatsApp ke PELANGGAN pesanan ini (nomor dinormalkan ke 62...), bukan ke nomor resmi.
+    $waKlien = wa_url($k->no_hp, "Halo Kak {$k->nama}, kami dari Ike's Gallery mengenai pesanan {$p->kode} untuk acara " . tgl_long($p->tanggal_acara) . '.');
     // Baris pendukung lokasi di bawah alamat: patokan dan tautan peta (koordinat dari form pemesanan).
     $patokan = fn (?string $t) => $t ? '<span class="block text-xs font-normal text-charcoal/60">' . e($t) . '</span>' : '';
     $tautPeta = fn (?string $u) => $u ? '<a href="' . e($u) . '" target="_blank" rel="noopener" class="block text-xs font-normal text-burgundy underline">Lihat di peta</a>' : '';
@@ -17,7 +19,7 @@
         @unless (in_array($p->status_pemesanan, ['Selesai', 'Dibatalkan'], true))<button type="button" onclick="openModal('mRinci')" class="btn btn-o btn-sm">🧮 Ubah Rincian</button>@endunless
         @if ($p->status_pemesanan === 'Dibatalkan' && $p->dana_batal === 'hangus' && $p->saldoRefund() > 0)<button type="button" onclick="openModal('mRefund')" class="btn btn-p btn-sm">↩️ Catat Pengembalian</button>@endif
         <a href="{{ route('admin.pemesanan.invoice', $p) }}" class="btn btn-o btn-sm">🧾 Invoice</a>
-        <a target="_blank" rel="noopener" href="https://wa.me/{{ preg_replace('/^0/', '62', preg_replace('/\D/', '', $k->no_hp)) }}" class="btn btn-o btn-sm">💬 WhatsApp Klien</a>
+        @if ($waKlien)<a target="_blank" rel="noopener" href="{{ $waKlien }}" class="btn btn-o btn-sm">💬 WhatsApp Klien</a>@endif
     </div>
 </div>
 
@@ -29,6 +31,7 @@
             {!! $info('Tanggal Acara', e(tgl_long($p->tanggal_acara))) !!}{!! $info('Lokasi Acara', e($p->lokasi_acara) . $patokan($p->lokasi_detail) . $tautPeta($p->petaUrl())) !!}{!! $info('Dipesan Pada', e(tgl($p->created_at))) !!}
             {{-- Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan (di Rincian Layanan). --}}
             @if ($p->catatan)<div class="sm:col-span-2">{!! $info('Catatan (pesanan lama)', e($p->catatan)) !!}</div>@endif
+            @if ($p->petaUrl())<div class="sm:col-span-2"><dt class="text-xs text-charcoal/50 uppercase tracking-wider mb-2">Titik Lokasi Acara</dt><dd><x-peta-lihat :lat="$p->lokasi_lat" :lng="$p->lokasi_lng" /></dd></div>@endif
         </dl></div>
 
     {{-- Antrean pengajuan reschedule dari pelanggan (5C-admin): tinjau lalu setujui (tanggal acara pindah) atau tolak (dengan alasan). Partial: admin/pemesanan/_pengajuan-reschedule.blade.php --}}

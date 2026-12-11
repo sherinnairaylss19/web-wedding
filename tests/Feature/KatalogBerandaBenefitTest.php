@@ -87,6 +87,35 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertSee('<details', false);
     }
 
+    public function test_paket_diskon_menampilkan_harga_coret_dan_persen_hemat(): void
+    {
+        $this->layanan(['nama' => 'Paket Promo', 'harga' => 45_000, 'harga_normal' => 100_000]);
+
+        $this->get('/katalog')->assertOk()
+            ->assertSeeInOrder(['Paket Promo', rupiah(100_000), 'Hemat 55%', rupiah(45_000)])
+            ->assertSee('data-harga-normal', false);
+    }
+
+    public function test_tanpa_diskon_atau_harga_normal_tidak_lebih_besar_tidak_ada_harga_coret(): void
+    {
+        $this->layanan(['nama' => 'Tanpa Normal']);
+        $this->layanan(['nama' => 'Normal Sama', 'harga' => 50_000, 'harga_normal' => 50_000]);
+
+        $this->get('/katalog')->assertOk()
+            ->assertDontSee('data-harga-normal', false)
+            ->assertDontSee('data-hemat', false);
+    }
+
+    public function test_lencana_memakai_label_atau_rekomendasi_untuk_unggulan(): void
+    {
+        $this->layanan(['nama' => 'Biasa']);
+        $this->get('/katalog')->assertOk()->assertDontSee('data-lencana', false);
+
+        $this->layanan(['nama' => 'Unggul', 'unggulan' => true]);
+        $this->layanan(['nama' => 'Berlabel', 'label' => 'Favorit']);
+        $this->get('/katalog')->assertOk()->assertSee('Rekomendasi')->assertSee('Favorit');
+    }
+
     public function test_tepat_empat_benefit_tidak_memakai_lipatan(): void
     {
         $this->layanan(['benefit' => ['A satu', 'B dua', 'C tiga', 'D empat']]);

@@ -120,6 +120,6 @@ class WhatsAppService
     /** Tautan click-to-chat ke WhatsApp Ike's Gallery (dipakai untuk transfer manual dan konsultasi). */
     public function urlChatOwner(?string $pesan = null): string
     {
-        return 'https://wa.me/' . config('ikes.wa_number') . ($pesan ? '?text=' . rawurlencode($pesan) : '');
+        return wa_admin_url($pesan);
     }
 }

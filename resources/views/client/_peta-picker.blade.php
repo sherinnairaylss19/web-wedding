@@ -21,8 +21,8 @@
     <div class="hidden" data-cari-wrap>
         <label class="sr-only" for="cari-{{ $prefix }}">Cari lokasi</label>
         <div class="flex gap-2">
-            <input id="cari-{{ $prefix }}" type="search" maxlength="150" autocomplete="off" class="inp flex-1 min-w-0" placeholder="Cari lokasi, mis. nama gedung atau jalan" data-cari>
-            <button type="button" class="btn btn-o btn-sm shrink-0" data-cari-btn>Cari</button>
+            <input id="cari-{{ $prefix }}" type="search" maxlength="150" autocomplete="off" class="inp flex-1 min-w-0" placeholder="Nama jalan, kelurahan, kecamatan, kota" data-cari>
+            <button type="button" class="btn btn-o btn-sm shrink-0" data-cari-btn>Cari Lokasi</button>
         </div>
         <ul class="hidden mt-2 max-h-52 overflow-auto rounded-xl border border-gold/30 bg-white divide-y divide-gray-100" data-hasil></ul>
     </div>
@@ -35,6 +35,7 @@
     @endif
 
     <p class="text-xs text-charcoal/60" role="status" aria-live="polite" data-status></p>
+    <button type="button" class="hidden btn btn-o btn-sm max-w-full text-left" data-ganti></button>
     <div class="peta-kanvas hidden h-64 rounded-xl border border-gold/30 overflow-hidden" data-kanvas></div>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">

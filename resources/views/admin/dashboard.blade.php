@@ -90,7 +90,7 @@
             <tr><td class="font-mono text-xs"><a href="{{ route('admin.pemesanan.show', $p) }}" class="text-burgundy hover:text-gold-dark">{{ $p->kode }}</a></td><td>{{ $p->klien->nama }}</td>
                 <td>{{ tgl($p->batasPelunasan()) }}@if ($row['jatuh_tempo']) <span class="inline-block text-[10px] font-semibold text-red-700 border border-red-300 rounded-full px-2 py-0.5 ml-1">Jatuh tempo</span>@endif</td>
                 <td class="text-right">{{ rupiah($p->total_biaya) }}</td><td class="text-right font-medium text-burgundy">{{ rupiah($row['sisa']) }}</td>
-                <td class="text-right">@if ($p->klien->no_hp)<a href="https://wa.me/{{ normalisasi_hp($p->klien->no_hp) }}?text={{ rawurlencode($pesanWa) }}" target="_blank" rel="noopener" class="btn btn-o btn-sm">Tagih via WA</a>@endif</td></tr>
+                <td class="text-right">@if ($p->klien->no_hp)<a href="{{ wa_url($p->klien->no_hp, $pesanWa) }}" target="_blank" rel="noopener" class="btn btn-o btn-sm">Tagih via WA</a>@endif</td></tr>
         @empty<tr><td colspan="6" class="text-center text-charcoal/50 py-8">Tidak ada piutang. Semua pesanan aktif sudah lunas.</td></tr>@endforelse
     </tbody></table></div>
 </div>

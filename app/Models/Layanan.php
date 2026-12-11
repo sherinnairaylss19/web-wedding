@@ -8,7 +8,7 @@ class Layanan extends Model
 {
     protected $table = 'layanan';
     protected $guarded = [];
-    protected $casts = ['aktif' => 'boolean', 'unggulan' => 'boolean', 'urutan' => 'integer', 'benefit' => 'array'];
+    protected $casts = ['aktif' => 'boolean', 'unggulan' => 'boolean', 'urutan' => 'integer', 'benefit' => 'array', 'harga_normal' => 'integer'];
 
     /** Jumlah maksimum layanan unggulan yang tampil di beranda (sesuai grid 4 kolom). */
     public const MAKS_UNGGULAN = 4;
@@ -78,6 +78,28 @@ class Layanan extends Model
     {
         $teks = rupiah($this->harga) . ($this->satuan ? ' ' . trim($this->satuan) : '');
         return $this->harga_mulai_dari ? 'Mulai dari ' . $teks : $teks;
+    }
+
+    /** Diskon hanya berlaku bila harga normal terisi dan lebih besar dari harga jual. */
+    public function getAdaDiskonAttribute(): bool
+    {
+        return (int) $this->harga > 0 && (int) $this->harga_normal > (int) $this->harga;
+    }
+
+    /** Persen hemat, dibulatkan ke bawah agar tidak melebih-lebihkan; null bila tanpa diskon atau di bawah 1%. */
+    public function getPersenHematAttribute(): ?int
+    {
+        if (!$this->ada_diskon) return null;
+        $persen = intdiv(((int) $this->harga_normal - (int) $this->harga) * 100, (int) $this->harga_normal);
+        return $persen > 0 ? $persen : null;
+    }
+
+    /** Teks lencana kartu: label buatan admin didahulukan, lalu "Rekomendasi" untuk paket unggulan. */
+    public function getLencanaAttribute(): ?string
+    {
+        $label = trim((string) $this->label);
+        if ($label !== '') return $label;
+        return $this->unggulan ? 'Rekomendasi' : null;
     }
 
     /** URL foto: URL penuh, id Unsplash (data contoh), atau berkas di storage/public. */

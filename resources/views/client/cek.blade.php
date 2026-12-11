@@ -52,7 +52,7 @@
 
     <p class="text-xs text-center text-charcoal/60">
         Hanya pesanan yang dibuat dengan akun ini yang tampil. Pesanan dibuat sebelum ada akun, atau kode tidak ditemukan?
-        <a href="https://wa.me/{{ config('ikes.wa_number') }}?text={{ rawurlencode("Halo Ike's Gallery, saya ingin menanyakan pesanan saya yang tidak tampil di akun.") }}" target="_blank" rel="noopener" class="text-burgundy underline">Hubungi kami via WhatsApp</a>.
+        <a href="{{ wa_admin_url("Halo Ike's Gallery, saya ingin menanyakan pesanan saya yang tidak tampil di akun.") }}" target="_blank" rel="noopener" class="text-burgundy underline">Hubungi kami via WhatsApp</a>.
     </p>
 </section>
 @endsection

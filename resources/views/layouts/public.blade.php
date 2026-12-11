@@ -10,12 +10,13 @@
 </head>
 @php
     $nav = [['beranda', 'Beranda'], ['katalog', 'Katalog'], ['gallery', 'Gallery'], ['testimoni', 'Testimoni'], ['profil', 'Profil Usaha'], ['pemesanan.cek', 'Cek Pesanan'], ['pemesanan.create', 'Pesan']];
+    $waUmum = wa_admin_url("Halo Ike's Gallery, saya ingin bertanya tentang layanan wedding dan catering.");
 @endphp
 <body class="antialiased">
 <div class="bg-burgundy-dark text-white/90 text-xs">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row items-center justify-between gap-2">
         <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
-            <a href="tel:{{ preg_replace('/[^+\d]/', '', config('ikes.phone')) }}" class="hover:text-gold transition">📞 {{ config('ikes.phone') }}</a>
+            <a href="{{ $waUmum }}" target="_blank" rel="noopener" class="hover:text-gold transition">📞 {{ config('ikes.phone') }}</a>
             <a href="mailto:{{ config('ikes.email') }}" class="hover:text-gold transition">✉️ {{ config('ikes.email') }}</a>
         </div>
     </div>
@@ -82,13 +83,13 @@
 <footer class="bg-burgundy-dark text-white/80">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid md:grid-cols-3 gap-10">
         <div><p class="font-serif text-2xl text-gold mb-3">Ike's Gallery</p><p class="text-sm leading-relaxed text-white/70">Wedding &amp; Catering untuk setiap momen berharga Anda.</p></div>
-        <div class="text-sm space-y-2"><p class="font-medium text-white mb-3 tracking-wide">Kontak</p><p>📞 {{ config('ikes.phone') }}</p><p>✉️ {{ config('ikes.email') }}</p></div>
+        <div class="text-sm space-y-2"><p class="font-medium text-white mb-3 tracking-wide">Kontak</p><p><a href="{{ $waUmum }}" target="_blank" rel="noopener" class="hover:text-gold transition">💬 WhatsApp {{ config('ikes.phone') }}</a></p><p>✉️ {{ config('ikes.email') }}</p></div>
         <div class="text-sm space-y-2"><p class="font-medium text-white mb-3 tracking-wide">Navigasi</p>
             @foreach (array_slice($nav, 1) as [$r, $t])<a href="{{ route($r) }}" class="block hover:text-gold transition">{{ $t }}</a>@endforeach</div>
     </div>
     <div class="border-t border-white/10 py-5 text-center text-xs text-white/50">© {{ date('Y') }} Ike's Gallery – Wedding &amp; Catering. All rights reserved.</div>
 </footer>
-<a href="{{ route('pemesanan.create') }}" aria-label="Pesan" class="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-burgundy border-2 border-gold text-gold flex items-center justify-center shadow-xl hover:scale-110 transition text-2xl">💬</a>
+<a href="{{ $waUmum }}" target="_blank" rel="noopener" aria-label="Chat WhatsApp Ike's Gallery" class="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-burgundy border-2 border-gold text-gold flex items-center justify-center shadow-xl hover:scale-110 transition text-2xl">💬</a>
 <script>document.getElementById('menuBtn').onclick = () => document.getElementById('mobileMenu').classList.toggle('hidden');</script>
 @stack('scripts')
 </body>

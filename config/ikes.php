@@ -1,11 +1,17 @@
 <?php
 
+// Nomor WhatsApp RESMI Ike's Gallery, satu-satunya sumber untuk semua tombol WA, footer, invoice, dan notifikasi.
+// Atur lewat .env IKES_WHATSAPP_ADMIN (format bebas: 0822-..., +62 822 ..., 62822...); dinormalkan otomatis ke 62...
+// tanpa spasi/tanda baca. IKES_WA adalah nama lama, hanya dibaca bila IKES_WHATSAPP_ADMIN kosong.
+$waAdmin = normalisasi_hp(env('IKES_WHATSAPP_ADMIN') ?: env('IKES_WA')) ?: '6282249346097';
+
 return [
-    'wa_number' => env('IKES_WA', '6282249346097'),   // format internasional tanpa +
+    'wa_number' => $waAdmin,
     // Opsional: token Fonnte (fonnte.com) agar owner dapat pesan WA otomatis tiap ada pemesanan baru.
     // Kosongkan untuk menonaktifkan; alur click-to-chat tetap berjalan.
     'fonnte_token' => env('FONNTE_TOKEN'),
-    'phone'     => env('IKES_PHONE', '+62-822-4934-6097'),
+    // Nomor untuk ditampilkan; selalu diturunkan dari nomor resmi agar teks dan tautan tidak pernah berbeda.
+    'phone'     => '+62-' . preg_replace('/^(\d{3})(\d{4})(\d+)$/', '$1-$2-$3', substr($waAdmin, 2)),
     'email'     => env('IKES_EMAIL', 'ikesunaniwedding@gmail.com'),
 
     // Kebijakan pembayaran. Ubah lewat .env (IKES_DP_PERSEN, IKES_PELUNASAN_HARI) tanpa menyentuh kode.
