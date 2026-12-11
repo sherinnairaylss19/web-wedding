@@ -12,6 +12,10 @@
  * Pencarian dan pencarian-alamat-dari-titik dilayani server (PetaController -> GeocodingService -> Nominatim). Bila server
  * tidak bisa menghubungi Nominatim (mis. timeout di komputer lokal), browser memanggil CFG.langsungUrl sebagai cadangan,
  * tetap maksimal 1 permintaan per detik dan hanya atas aksi pengguna (tanpa autocomplete). Semua teks hasil dipasang lewat textContent.
+ *
+ * Tampilan: peta satelit dengan label (Esri) sebagai bawaan, bisa diganti ke peta biasa (OpenStreetMap). Setelah titik dipilih,
+ * panel "Alamat titik terpilih" menampilkan alamat lengkap dan koordinat. Kotak pencarian juga menerima koordinat atau tautan
+ * panjang Google Maps, dan singkatan lokal (lihat SINGKATAN) diperluas sebelum dicari. Tombol "Gunakan lokasi saya" memakai GPS.
  */
 (function () {
     'use strict';
@@ -166,6 +170,28 @@
         return daftar;
     }
 
+    /** Singkatan atau nama sehari-hari yang tidak dikenal OpenStreetMap -> nama resminya. Tambahkan sesuai kebutuhan. */
+    var SINGKATAN = {
+        polindra: 'Politeknik Negeri Indramayu',
+        unwir: 'Universitas Wiralodra',
+    };
+    function perluasSingkatan(teks) {
+        return teks.replace(/[a-z0-9]+/gi, function (k) { return SINGKATAN[k.toLowerCase()] || k; });
+    }
+
+    /** Koordinat dari ketikan: "-6.4084, 108.2788" atau tautan Google Maps (!3d..!4d.. / @lat,lng / ?q=lat,lng). Selain itu null. */
+    function bacaKoordinat(teks) {
+        var s = String(teks).trim(), m;
+        try { s = decodeURIComponent(s); } catch (e) { /* biarkan apa adanya */ }
+        m = s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)                                   // titik tempat
+            || s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)                                     // pusat tampilan peta
+            || s.match(/[?&](?:q|ll|query|destination)=(-?\d+(?:\.\d+)?)[,+\s]+(-?\d+(?:\.\d+)?)/)
+            || s.match(/^(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)$/);                          // "lat, lng" polos
+        if (!m) return null;
+        var la = parseFloat(m[1]), ln = parseFloat(m[2]);
+        return isFinite(la) && isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? { lat: la, lng: ln } : null;
+    }
+
     function Picker(root) {
         var q = function (s) { return root.querySelector(s); };
         var mode = root.dataset.mode;                          // 'alamat' | 'lokasi'
@@ -178,6 +204,8 @@
         var utama = root.dataset.utama ? document.querySelector(root.dataset.utama) : null;
         var detail = root.dataset.detail ? document.querySelector(root.dataset.detail) : null;
         var map = null, marker = null, seqBalik = 0, tmrBalik = null;
+        var panelEl = q('[data-panel]'), panelNama = q('[data-panel-nama]'), panelAlamat = q('[data-panel-alamat]');
+        var panelKoord = q('[data-panel-koordinat]'), panelSalin = q('[data-panel-salin]'), lokasiBtn = q('[data-lokasi-saya]');
 
         function pesan(teks, galat) {
             statusEl.textContent = teks || '';
@@ -195,6 +223,17 @@
             linkEl.classList.toggle('hidden', !t);
             hapusEl.classList.toggle('hidden', !t);
             if (t) linkEl.href = 'https://www.google.com/maps?q=' + t.lat.toFixed(7) + ',' + t.lng.toFixed(7);
+        }
+
+        /** Panel "Alamat titik terpilih": nama tempat (bila ada), alamat lengkap, dan koordinat titik saat ini. */
+        function panelTampil(alamat, nama, kira) {
+            var t = titik();
+            if (!panelEl || !t) { if (panelEl) panelEl.classList.add('hidden'); return; }
+            panelNama.textContent = nama || '';
+            panelNama.classList.toggle('hidden', !nama);
+            panelAlamat.textContent = alamat || '';
+            panelKoord.textContent = 'Koordinat: ' + t.lat.toFixed(6) + ', ' + t.lng.toFixed(6) + (kira ? ' (perkiraan wilayah, geser penanda ke titik yang tepat)' : '');
+            panelEl.classList.remove('hidden');
         }
 
         function tulis(lat, lng) {
@@ -285,6 +324,7 @@
                     isiAlamat(opsi.alamat);
                 }
                 tawarkanGanti(opsi.alamat);
+                panelTampil(opsi.alamat.label, opsi.alamat.nama, !!opsi.ketikan);
                 pesan(opsi.ketikan
                     ? 'Titik ini hanya perkiraan wilayah. Geser penanda atau klik peta tepat di lokasi Anda.'
                     : 'Lokasi dipilih. Periksa alamat di atas dan ubah bila perlu.');
@@ -297,10 +337,12 @@
         function cariAlamat(lat, lng) {
             if (!CFG.alamatUrl || !CFG.geocoder) {
                 pesan('Titik tersimpan. Isi alamat secara manual.');
+                panelTampil('Alamat tidak dicari otomatis. Isi alamat secara manual.', '', false);
                 return;
             }
             clearTimeout(tmrBalik);
             var id = ++seqBalik;
+            panelTampil('Mencari alamat titik ini…', '', false);
             tmrBalik = setTimeout(async function () {
                 pesan('Mencari alamat titik ini…');
                 try {
@@ -309,12 +351,17 @@
                     if (hasil) {
                         isiAlamat(hasil);
                         tawarkanGanti(hasil);
+                        panelTampil(hasil.label, hasil.nama, false);
                         pesan('Titik tersimpan. Periksa alamat di atas dan ubah bila perlu.');
                     } else {
+                        panelTampil('Alamat titik ini tidak ditemukan di peta. Isi alamat secara manual.', '', false);
                         pesan('Titik tersimpan, tetapi alamatnya tidak ditemukan. Isi alamat secara manual.');
                     }
                 } catch (e) {
-                    if (id === seqBalik) pesan(e.message + ' Titik tetap tersimpan; isi alamat secara manual.', true);
+                    if (id === seqBalik) {
+                        panelTampil('Alamat tidak dapat dimuat sekarang. Titik tetap tersimpan; isi alamat secara manual.', '', false);
+                        pesan(e.message + ' Titik tetap tersimpan; isi alamat secara manual.', true);
+                    }
                 }
             }, 700);
         }
@@ -325,6 +372,14 @@
             hasilEl.classList.add('hidden');
             hasilEl.replaceChildren();
             if (kata.length < 3) { pesan('Ketik minimal 3 huruf untuk mencari lokasi.', true); return; }
+
+            if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(kata)) {
+                pesan('Link pendek Google Maps tidak bisa dibaca di sini. Buka link itu di browser, lalu tempel alamat panjang dari bilah alamat browser (memuat angka seperti @-6.40,108.27).', true);
+                return;
+            }
+            var koor = bacaKoordinat(kata);
+            if (koor) { pilihTitik(koor.lat, koor.lng, { zoom: 17 }); return; }
+            kata = perluasSingkatan(kata);
 
             sibuk = true;
             cariBtn.disabled = true;
@@ -395,12 +450,13 @@
             tawarkanGanti(null);
             perbaruiTaut();
             var t = titik();
-            if (t) { taruhMarker(t.lat, t.lng, 16); return; }
+            if (t) { taruhMarker(t.lat, t.lng, 16); cariAlamat(t.lat, t.lng); return; }
+            if (panelEl) panelEl.classList.add('hidden');
             if (marker && latEl.value === '' && lngEl.value === '') { marker.remove(); marker = null; }
         }
 
         function bukaPeta() {
-            var awal = titik(), c = CFG.pusat || { lat: -6.2088, lng: 106.8456, zoom: 12 };
+            var awal = titik(), c = CFG.pusat || { lat: -6.3270, lng: 108.3200, zoom: 12 };
             kanvas.classList.remove('hidden');
             map = L.map(kanvas, {
                 center: [awal ? awal.lat : c.lat, awal ? awal.lng : c.lng],
@@ -409,14 +465,27 @@
             });
 
             var galatUbin = 0;
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            function ubinGalat() {
+                if (++galatUbin === 4) pesan('Sebagian gambar peta gagal dimuat. Pencarian dan input manual tetap bisa dipakai.', true);
+            }
+            var petaBiasa = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19,
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-            }).on('tileerror', function () {
-                if (++galatUbin === 4) pesan('Sebagian gambar peta gagal dimuat. Pencarian dan input manual tetap bisa dipakai.', true);
-            }).addTo(map);
+            }).on('tileerror', ubinGalat);
+            // Satelit + label jalan/desa/kecamatan/kota (gaya "hybrid" aplikasi Maps). maxNativeZoom 17 agar tidak muncul kotak "data belum tersedia".
+            var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+            var satelit = L.layerGroup([
+                L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 17, attribution: 'Tiles &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics, dan GIS User Community' }).on('tileerror', ubinGalat),
+                L.tileLayer(esri + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 17, minZoom: 15, opacity: 0.45 }),
+                L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 17 }),
+            ]);
+            satelit.addTo(map);
+            L.control.layers({ 'Satelit': satelit, 'Peta': petaBiasa }, null, { position: 'topright', collapsed: false }).addTo(map);
 
-            if (awal) taruhMarker(awal.lat, awal.lng);
+            if (awal) {
+                taruhMarker(awal.lat, awal.lng);
+                panelTampil(utama && utama.value.trim() ? utama.value.trim() : 'Titik sudah ditandai pada peta.', '', false);
+            }
             map.on('click', function (e) { pilihTitik(e.latlng.lat, e.latlng.lng); });
             map.invalidateSize();
             pesan('Klik peta atau geser penanda untuk menandai titik lokasi.');
@@ -438,9 +507,35 @@
             lngEl.value = '';
             if (marker) { marker.remove(); marker = null; }
             perbaruiTaut();
+            if (panelEl) panelEl.classList.add('hidden');
             pesan('Titik dihapus.');
         });
         perbaruiTaut();
+
+        if (panelSalin) {
+            panelSalin.addEventListener('click', function () {
+                var teks = panelAlamat.textContent;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(teks).then(
+                        function () { pesan('Alamat disalin.'); },
+                        function () { pesan('Tidak bisa menyalin otomatis. Blok lalu salin alamatnya secara manual.', true); }
+                    );
+                } else {
+                    pesan('Tidak bisa menyalin otomatis. Blok lalu salin alamatnya secara manual.', true);
+                }
+            });
+        }
+        if (lokasiBtn && navigator.geolocation) {
+            lokasiBtn.classList.remove('hidden');
+            lokasiBtn.addEventListener('click', function () {
+                pesan('Mengambil lokasi Anda…');
+                navigator.geolocation.getCurrentPosition(
+                    function (p) { pilihTitik(p.coords.latitude, p.coords.longitude, { zoom: 17 }); },
+                    function () { pesan('Lokasi Anda tidak dapat diakses. Izinkan akses lokasi di browser, atau cari/klik peta.', true); },
+                    { enableHighAccuracy: true, timeout: 12000 }
+                );
+            });
+        }
 
         if (salinWrap && salinBtn && root.dataset.salinDari) {
             salinWrap.classList.remove('hidden');
