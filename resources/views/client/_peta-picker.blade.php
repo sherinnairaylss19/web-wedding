@@ -21,11 +21,14 @@
     <div class="hidden" data-cari-wrap>
         <label class="sr-only" for="cari-{{ $prefix }}">Cari lokasi</label>
         <div class="flex gap-2">
-            <input id="cari-{{ $prefix }}" type="search" maxlength="150" autocomplete="off" class="inp flex-1 min-w-0" placeholder="Nama jalan, kelurahan, kecamatan, kota" data-cari>
+            <input id="cari-{{ $prefix }}" type="search" maxlength="150" autocomplete="off" class="inp flex-1 min-w-0" placeholder="Nama tempat, alamat, atau tempel link/koordinat Google Maps" data-cari>
             <button type="button" class="btn btn-o btn-sm shrink-0" data-cari-btn>Cari Lokasi</button>
         </div>
         <ul class="hidden mt-2 max-h-52 overflow-auto rounded-xl border border-gold/30 bg-white divide-y divide-gray-100" data-hasil></ul>
     </div>
+
+    {{-- Tombol lokasi GPS: tersembunyi sampai skrip memastikan browser mendukung geolokasi. --}}
+    <button type="button" class="hidden btn btn-o btn-sm" data-lokasi-saya>Gunakan lokasi saya</button>
 
     {{-- Tombol salin: tersembunyi sampai skrip siap (tanpa JavaScript, pengguna cukup mengisi koordinat manual). --}}
     @if ($salinDari)
@@ -37,6 +40,15 @@
     <p class="text-xs text-charcoal/60" role="status" aria-live="polite" data-status></p>
     <button type="button" class="hidden btn btn-o btn-sm max-w-full text-left" data-ganti></button>
     <div class="peta-kanvas hidden h-64 rounded-xl border border-gold/30 overflow-hidden" data-kanvas></div>
+
+    {{-- Panel alamat lengkap titik terpilih (diisi skrip setelah titik dipilih atau digeser). --}}
+    <div class="hidden rounded-xl border border-gold/40 bg-white p-3 text-xs space-y-1" data-panel>
+        <p class="text-[10px] uppercase tracking-wider text-gold-dark">Alamat titik terpilih</p>
+        <p class="font-medium text-burgundy" data-panel-nama></p>
+        <p class="text-charcoal/70 leading-snug" data-panel-alamat></p>
+        <p class="font-mono text-[11px] text-charcoal/50" data-panel-koordinat></p>
+        <button type="button" class="btn btn-o btn-sm mt-1" data-panel-salin>Salin alamat</button>
+    </div>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         <a href="#" target="_blank" rel="noopener" class="hidden text-burgundy underline" data-lihat>Lihat di Google Maps</a>
