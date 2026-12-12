@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Pemesanan, PengajuanReschedule};
-use App\Services\PengajuanRescheduleService;
+use App\Services\{NotifikasiService, PengajuanRescheduleService};
 use Illuminate\Http\Request;
 
 /**
@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 class PengajuanRescheduleController extends Controller
 {
     /** Setujui: tanggal acara pesanan pindah ke tanggal yang diajukan dan perubahannya masuk riwayat tanggal. Catatan untuk pelanggan opsional. */
-    public function setujui(Request $request, Pemesanan $pemesanan, PengajuanReschedule $pengajuan, PengajuanRescheduleService $layanan)
+    public function setujui(Request $request, Pemesanan $pemesanan, PengajuanReschedule $pengajuan, PengajuanRescheduleService $layanan, NotifikasiService $notifikasi)
     {
         abort_unless((int) $pengajuan->pemesanan_id === (int) $pemesanan->id, 404);
 
@@ -26,11 +26,14 @@ class PengajuanRescheduleController extends Controller
 
         $r = $layanan->setujui($pengajuan, $request->user(), $d['catatan_admin'] ?? null);
 
+        // Notifikasi in-app untuk pelanggan (5E); pesanan dibaca ulang agar tanggal acara yang baru yang dipakai. Kegagalan hanya dilaporkan.
+        $notifikasi->rescheduleDiproses($pemesanan->refresh(), $r);
+
         return $this->kembali($pemesanan)->with('ok', 'Pengajuan reschedule disetujui. Tanggal acara dipindahkan ke ' . tgl_long($r->tanggal_baru) . '.');
     }
 
     /** Tolak: alasan wajib (dilihat pelanggan), tanggal acara tidak berubah. */
-    public function tolak(Request $request, Pemesanan $pemesanan, PengajuanReschedule $pengajuan, PengajuanRescheduleService $layanan)
+    public function tolak(Request $request, Pemesanan $pemesanan, PengajuanReschedule $pengajuan, PengajuanRescheduleService $layanan, NotifikasiService $notifikasi)
     {
         abort_unless((int) $pengajuan->pemesanan_id === (int) $pemesanan->id, 404);
 
@@ -45,7 +48,10 @@ class PengajuanRescheduleController extends Controller
             ],
         );
 
-        $layanan->tolak($pengajuan, $request->user(), $d['alasan_penolakan']);
+        $r = $layanan->tolak($pengajuan, $request->user(), $d['alasan_penolakan']);
+
+        // Notifikasi in-app untuk pelanggan (5E); kegagalan hanya dilaporkan, tidak menggagalkan penolakan.
+        $notifikasi->rescheduleDiproses($pemesanan, $r);
 
         return $this->kembali($pemesanan)->with('ok', 'Pengajuan reschedule ditolak. Tanggal acara pesanan tidak berubah.');
     }

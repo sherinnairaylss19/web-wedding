@@ -8,7 +8,7 @@
     <x-tw />
 </head>
 @php
-    $menu = [['admin.dashboard', 'admin.dashboard', '📊', 'Dashboard'], ['admin.pemesanan.index', 'admin.pemesanan.*', '📋', 'Pemesanan'], ['admin.kapasitas.index', 'admin.kapasitas.*', '🗓️', 'Kapasitas Tanggal'], ['admin.laporan', 'admin.laporan*', '💰', 'Laporan Keuangan'], ['admin.pengeluaran.index', 'admin.pengeluaran.*', '💸', 'Pengeluaran'],
+    $menu = [['admin.dashboard', 'admin.dashboard', '📊', 'Dashboard'], ['admin.pemesanan.index', 'admin.pemesanan.*', '📋', 'Pemesanan'], ['admin.notifikasi.index', 'admin.notifikasi.*', '🔔', 'Notifikasi'], ['admin.kapasitas.index', 'admin.kapasitas.*', '🗓️', 'Kapasitas Tanggal'], ['admin.laporan', 'admin.laporan*', '💰', 'Laporan Keuangan'], ['admin.pengeluaran.index', 'admin.pengeluaran.*', '💸', 'Pengeluaran'],
              ['admin.layanan.index', 'admin.layanan.*', '🛎️', 'Katalog Layanan'], ['admin.galeri.index', 'admin.galeri.*', '🖼️', 'Galeri'], ['admin.klien.index', 'admin.klien.*', '👥', 'Data Klien'], ['admin.testimoni.index', 'admin.testimoni.*', '⭐', 'Testimoni']];
 @endphp
 <body class="antialiased">
@@ -20,7 +20,7 @@
         </a>
         <nav class="flex-1 p-4 space-y-1 text-sm overflow-y-auto">
             @foreach ($menu as [$r, $pat, $i, $t])
-                <a href="{{ route($r) }}" class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs($pat) ? 'bg-gold text-burgundy-dark font-semibold' : 'text-white/80 hover:bg-white/10' }}"><span>{{ $i }}</span>{{ $t }}</a>
+                <a href="{{ route($r) }}" class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs($pat) ? 'bg-gold text-burgundy-dark font-semibold' : 'text-white/80 hover:bg-white/10' }}"><span>{{ $i }}</span>{{ $t }}@if ($r === 'admin.notifikasi.index')<x-notif-badge :n="$notifBelumDibaca ?? 0" class="ml-auto" />@endif</a>
             @endforeach
         </nav>
         <div class="p-4 border-t border-white/10 text-sm space-y-1">
@@ -34,7 +34,7 @@
                 <button onclick="document.getElementById('sb').classList.toggle('-translate-x-full')" class="lg:hidden p-2 text-burgundy text-xl" aria-label="Menu">☰</button>
                 <h1 class="font-serif text-xl sm:text-2xl text-burgundy">@yield('judul')</h1>
             </div>
-            <div class="flex items-center gap-3 text-sm"><span class="hidden sm:block text-charcoal/60">{{ auth()->user()->nama }}</span>
+            <div class="flex items-center gap-3 text-sm"><a href="{{ route('admin.notifikasi.index') }}" class="relative inline-flex items-center gap-1.5 text-burgundy hover:text-gold-dark" title="Notifikasi" aria-label="Notifikasi"><span class="text-xl" aria-hidden="true">🔔</span><x-notif-badge :n="$notifBelumDibaca ?? 0" /></a><span class="hidden sm:block text-charcoal/60">{{ auth()->user()->nama }}</span>
                 <span class="w-10 h-10 rounded-full bg-burgundy text-gold border-2 border-gold flex items-center justify-center font-display font-bold">{{ Str::upper(Str::substr(auth()->user()->nama, 0, 1)) }}</span></div>
         </header>
         <div id="slot" class="p-4 sm:p-8">

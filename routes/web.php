@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin;
 use App\Http\Controllers\AkunController;
 use App\Http\Controllers\DiskusiPesananController;
 use App\Http\Controllers\KonfirmasiPembayaranController;
+use App\Http\Controllers\NotifikasiController;
 use App\Http\Controllers\PembatalanPemesananController;
 use App\Http\Controllers\PemesananController;
 use App\Http\Controllers\PengajuanRescheduleController;
@@ -60,6 +61,13 @@ Route::middleware('pelanggan')->group(function () {
     // kepemilikan dicek di StoreDiskusiPesananRequest::authorize() (403 untuk pesanan akun lain) dan di DiskusiPesananService.
     Route::post('/cek-pesanan/{pemesanan}/diskusi', [DiskusiPesananController::class, 'store'])
         ->middleware('throttle:20,1')->name('pemesanan.diskusi.store');
+
+    // Pusat notifikasi pelanggan (5E): hanya notifikasi milik akun yang login (id mentah, bukan route model binding, dengan alasan yang sama
+    // seperti rute status; id milik orang lain atau yang tidak ada mendapat 403 yang sama). Membuka notifikasi menandainya dibaca.
+    Route::get('/notifikasi', [NotifikasiController::class, 'index'])->name('notifikasi.index');
+    Route::post('/notifikasi/baca-semua', [NotifikasiController::class, 'bacaSemua'])->middleware('throttle:30,1')->name('notifikasi.baca-semua');
+    Route::post('/notifikasi/{notifikasi}/baca', [NotifikasiController::class, 'baca'])->whereNumber('notifikasi')->middleware('throttle:60,1')->name('notifikasi.baca');
+    Route::get('/notifikasi/{notifikasi}/buka', [NotifikasiController::class, 'buka'])->whereNumber('notifikasi')->name('notifikasi.buka');
 });
 // Ringkasan berisi data pribadi: tautan harus bertanda tangan (dicek lebih dulu agar tautan rusak langsung 403), lalu pemiliknya harus login.
 Route::get('/pemesanan/{pemesanan}', [PemesananController::class, 'ringkasan'])->middleware(['signed', 'pelanggan'])->name('pemesanan.ringkasan');
@@ -91,6 +99,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::middleware('auth')->group(function () {
         Route::post('logout', [Admin\AuthController::class, 'logout'])->name('logout');
         Route::get('/', [Admin\DashboardController::class, 'index'])->name('dashboard');
+
+        // Pusat notifikasi admin (5E): kotak masuk bersama (pesanan baru, bukti bayar, diskusi, reschedule, pembatalan). Hanya admin login.
+        Route::get('notifikasi', [Admin\NotifikasiController::class, 'index'])->name('notifikasi.index');
+        Route::post('notifikasi/baca-semua', [Admin\NotifikasiController::class, 'bacaSemua'])->middleware('throttle:30,1')->name('notifikasi.baca-semua');
+        Route::post('notifikasi/{notifikasi}/baca', [Admin\NotifikasiController::class, 'baca'])->whereNumber('notifikasi')->middleware('throttle:60,1')->name('notifikasi.baca');
+        Route::get('notifikasi/{notifikasi}/buka', [Admin\NotifikasiController::class, 'buka'])->whereNumber('notifikasi')->name('notifikasi.buka');
 
         // Kapasitas tanggal (5B-admin): keterisian kuota per tanggal + kapasitas khusus per tanggal (override kuota bawaan). Hanya admin login.
         Route::get('kapasitas', [Admin\KapasitasTanggalController::class, 'index'])->name('kapasitas.index');

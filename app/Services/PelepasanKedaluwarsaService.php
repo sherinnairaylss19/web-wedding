@@ -66,6 +66,22 @@ class PelepasanKedaluwarsaService
 
     private function lepasSatu(int $id): bool
     {
+        if (! $this->terapkanPelepasan($id)) {
+            return false;
+        }
+
+        // Notifikasi in-app untuk pelanggan (5E), dibuat SESUDAH transaksi pelepasan selesai; kegagalannya hanya dilaporkan dan tidak
+        // pernah membatalkan pelepasan. Pesanan tanpa akun pelanggan tidak punya penerima, jadi tidak dibuatkan apa pun.
+        if ($p = Pemesanan::find($id)) {
+            app(NotifikasiService::class)->pesananDilepasOtomatis($p);
+        }
+
+        return true;
+    }
+
+    /** Transaksi pelepasan satu pesanan. True bila baru saja dilepas, false bila sudah tidak memenuhi syarat. */
+    private function terapkanPelepasan(int $id): bool
+    {
         return DB::transaction(function () use ($id) {
             $this->aturan->kunci();
 

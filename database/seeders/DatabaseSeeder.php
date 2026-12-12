@@ -9,7 +9,8 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        Admin::updateOrCreate(['email' => 'admin@ikesgallery.id'], ['nama' => "Owner Ike's Gallery", 'password' => 'admin123']);
+        // firstOrCreate: menjalankan seeder ulang tidak menimpa password admin yang sudah ada.
+        Admin::firstOrCreate(['email' => config('ikes.admin_email')], ['nama' => "Owner Ike's Gallery", 'password' => 'admin123']);
 
         $data = [
             ['Wedding', 'Wedding Rias + Dekor', 12500000, '', null, 'Rias pengantin, busana akad & resepsi, serta dekorasi pelaminan elegan.', 'photo-1465495976277-4387d4b0b4c6'],

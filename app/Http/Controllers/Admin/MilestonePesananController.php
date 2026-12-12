@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{MilestonePesanan, Pemesanan};
-use App\Services\MilestonePesananService;
+use App\Services\{MilestonePesananService, NotifikasiService};
 use Illuminate\Http\{RedirectResponse, Request};
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -96,7 +96,7 @@ class MilestonePesananController extends Controller
      * selesai_pada diisi saat ditandai selesai dan dikosongkan saat dibatalkan; menandai ulang tahapan yang sudah selesai
      * tidak menimpa waktu selesai yang pertama.
      */
-    public function selesai(Request $request, Pemesanan $pemesanan, MilestonePesanan $milestone): RedirectResponse
+    public function selesai(Request $request, Pemesanan $pemesanan, MilestonePesanan $milestone, NotifikasiService $notifikasi): RedirectResponse
     {
         $this->pastikanMilik($pemesanan, $milestone);
 
@@ -118,11 +118,17 @@ class MilestonePesananController extends Controller
             return $m;
         });
 
+        // Notifikasi in-app untuk pelanggan (5E) hanya saat tahapan baru saja ditandai selesai (klik ganda atau membatalkan centang tidak
+        // mengirim apa pun); kegagalan hanya dilaporkan.
+        if ($selesai && $m->wasChanged('selesai')) {
+            $notifikasi->milestoneDiperbarui($pemesanan, $m, 'selesai');
+        }
+
         return $this->kembali($pemesanan, 'Tahapan "' . $m->judul . '" ' . ($selesai ? 'ditandai selesai.' : 'dikembalikan menjadi belum selesai.'));
     }
 
     /** Ubah catatan singkat tahapan (yang dibaca pelanggan). Kosong = hapus catatan. Field wajib dikirim agar tidak terhapus tanpa sengaja. */
-    public function catatan(Request $request, Pemesanan $pemesanan, MilestonePesanan $milestone): RedirectResponse
+    public function catatan(Request $request, Pemesanan $pemesanan, MilestonePesanan $milestone, NotifikasiService $notifikasi): RedirectResponse
     {
         $this->pastikanMilik($pemesanan, $milestone);
 
@@ -141,6 +147,11 @@ class MilestonePesananController extends Controller
 
             return $m;
         });
+
+        // Notifikasi in-app untuk pelanggan (5E) hanya bila catatan berubah dan tidak dikosongkan; kegagalan hanya dilaporkan.
+        if ($m->wasChanged('catatan') && filled($m->catatan)) {
+            $notifikasi->milestoneDiperbarui($pemesanan, $m, 'catatan');
+        }
 
         return $this->kembali($pemesanan, 'Catatan tahapan "' . $m->judul . '" diperbarui.');
     }

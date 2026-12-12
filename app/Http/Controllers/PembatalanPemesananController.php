@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePembatalanPemesananRequest;
-use App\Services\{PembatalanMandiriService, WhatsAppService};
+use App\Services\{NotifikasiService, PembatalanMandiriService, WhatsAppService};
 
 /**
  * Pelanggan membatalkan pesanannya sendiri. Rute ada di balik middleware 'pelanggan' (tamu diarahkan ke /masuk); kepemilikan
@@ -12,9 +12,12 @@ use App\Services\{PembatalanMandiriService, WhatsAppService};
  */
 class PembatalanPemesananController extends Controller
 {
-    public function store(StorePembatalanPemesananRequest $request, PembatalanMandiriService $layanan, WhatsAppService $wa)
+    public function store(StorePembatalanPemesananRequest $request, PembatalanMandiriService $layanan, WhatsAppService $wa, NotifikasiService $notifikasi)
     {
         $p = $layanan->batalkan($request->pemesanan(), $request->user('pelanggan'), $request->validated()['alasan_batal']);
+
+        // Notifikasi in-app untuk admin (5E); kegagalan hanya dilaporkan, tidak menggagalkan pembatalan.
+        $notifikasi->pembatalanMandiri($p);
 
         // Notifikasi owner (opsional, hanya bila FONNTE_TOKEN diisi); kegagalan tidak menggagalkan pembatalan.
         if ($wa->gatewayTersedia()) {

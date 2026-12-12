@@ -36,6 +36,8 @@ class PelangganAuth
             // Kirim konfirmasi pembayaran tidak bisa diulang oleh redirect: kembali ke halaman status pesanannya.
             $request->routeIs('pemesanan.konfirmasi.store', 'pemesanan.reschedule.store', 'pemesanan.diskusi.store') => route('pemesanan.status', ['pemesanan' => (string) $request->route('pemesanan')]),
             $request->routeIs('testimoni.store') => route('testimoni.kirim'),
+            // Tandai dibaca (POST) tidak bisa diulang oleh redirect: kembali ke daftar notifikasi.
+            $request->routeIs('notifikasi.*') => route('notifikasi.index'),
             default => null,
         };
         if ($tujuan) {
@@ -49,6 +51,7 @@ class PelangganAuth
             $request->routeIs('pemesanan.diskusi.*') => 'Silakan login untuk mengirim pesan pada pesanan Anda.',
             $request->routeIs('pemesanan.*') => 'Silakan login untuk melihat pesanan Anda.',
             $request->routeIs('akun*') => 'Silakan login untuk membuka akun Anda.',
+            $request->routeIs('notifikasi.*') => 'Silakan login untuk melihat notifikasi Anda.',
             default => 'Silakan login terlebih dahulu untuk mengirim testimoni.',
         };
 

@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Invoice, KonfirmasiPembayaran, Layanan, Pembayaran, Pemesanan, PengajuanReschedule, RiwayatPembayaran};
-use App\Services\{AturanPemesananService, KapasitasTanggalService, MilestonePesananService, PelepasanKedaluwarsaService};
+use App\Services\{AturanPemesananService, KapasitasTanggalService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +76,7 @@ class PemesananController extends Controller
         ]);
     }
 
-    public function status(Request $request, Pemesanan $pemesanan)
+    public function status(Request $request, Pemesanan $pemesanan, NotifikasiService $notifikasi)
     {
         $d = $request->validate([
             'status_pemesanan' => ['required', Rule::in(['Menunggu Konfirmasi', 'Dikonfirmasi', 'Selesai', 'Dibatalkan'])],
@@ -96,6 +96,11 @@ class PemesananController extends Controller
             'dana_batal' => $batal ? ($d['dana_batal'] ?? Pemesanan::DANA_DIKELUARKAN) : null,
         ]);
 
+        // Notifikasi in-app untuk pelanggan (5E) hanya bila statusnya benar-benar berubah; kegagalan hanya dilaporkan.
+        if ($pemesanan->wasChanged('status_pemesanan')) {
+            $notifikasi->statusPesananDiubah($pemesanan);
+        }
+
         $pesan = 'Status pemesanan diperbarui.';
         if ($batal && $terbayar > 0) {
             $pesan .= $pemesanan->dana_batal === Pemesanan::DANA_HANGUS
@@ -106,7 +111,7 @@ class PemesananController extends Controller
     }
 
     /** UC-10: catat DP / pelunasan, lalu hitung ulang status pembayaran. */
-    public function bayar(Request $request, Pemesanan $pemesanan)
+    public function bayar(Request $request, Pemesanan $pemesanan, NotifikasiService $notifikasi)
     {
         if ($pemesanan->status_pemesanan === 'Dibatalkan') {
             return back()->withErrors(['pembayaran' => 'Pesanan ini sudah dibatalkan sehingga tidak dapat menerima pembayaran baru.']);
@@ -165,6 +170,9 @@ class PemesananController extends Controller
             }
             throw $e;
         }
+
+        // Notifikasi in-app untuk pelanggan (5E); kegagalan hanya dilaporkan, tidak menggagalkan pencatatan.
+        $notifikasi->pembayaranDicatat($p, (int) $d['nominal'], $p->wasChanged('status_pemesanan'));
 
         return back()->with('ok', 'Pembayaran dicatat. Status: ' . $p->status_pembayaran . '.'
             . ($p->wasChanged('status_pemesanan') ? ' Pesanan otomatis dikonfirmasi karena DP sudah terpenuhi.' : ''));

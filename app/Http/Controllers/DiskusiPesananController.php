@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreDiskusiPesananRequest;
-use App\Services\{DiskusiPesananService, WhatsAppService};
+use App\Services\{DiskusiPesananService, NotifikasiService, WhatsAppService};
 use Illuminate\Support\Str;
 
 /**
@@ -12,10 +12,13 @@ use Illuminate\Support\Str;
  */
 class DiskusiPesananController extends Controller
 {
-    public function store(StoreDiskusiPesananRequest $request, DiskusiPesananService $layanan, WhatsAppService $wa)
+    public function store(StoreDiskusiPesananRequest $request, DiskusiPesananService $layanan, WhatsAppService $wa, NotifikasiService $notifikasi)
     {
         $p = $request->pemesanan();
         $pesan = $layanan->kirimDariPelanggan($p, $request->user('pelanggan'), $request->validated('isi_diskusi'));
+
+        // Notifikasi in-app untuk admin (5E); kegagalan hanya dilaporkan, tidak menggagalkan pengiriman pesan.
+        $notifikasi->diskusiDariPelanggan($p, $pesan);
 
         // Notifikasi owner (opsional, hanya bila FONNTE_TOKEN diisi); kegagalan tidak menggagalkan pengiriman pesan.
         if ($wa->gatewayTersedia()) {

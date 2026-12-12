@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreKonfirmasiPembayaranRequest;
-use App\Services\{KonfirmasiPembayaranService, WhatsAppService};
+use App\Services\{KonfirmasiPembayaranService, NotifikasiService, WhatsAppService};
 
 /**
  * Pelanggan mengirim konfirmasi pembayaran (bukti transfer) untuk pesanannya. Rute ada di balik middleware 'pelanggan'
@@ -12,10 +12,13 @@ use App\Services\{KonfirmasiPembayaranService, WhatsAppService};
  */
 class KonfirmasiPembayaranController extends Controller
 {
-    public function store(StoreKonfirmasiPembayaranRequest $request, KonfirmasiPembayaranService $layanan, WhatsAppService $wa)
+    public function store(StoreKonfirmasiPembayaranRequest $request, KonfirmasiPembayaranService $layanan, WhatsAppService $wa, NotifikasiService $notifikasi)
     {
         $p = $request->pemesanan();
         $k = $layanan->kirim($p, $request->user('pelanggan'), $request->validated(), $request->file('bukti_transfer'));
+
+        // Notifikasi in-app untuk admin (5E); kegagalan hanya dilaporkan, tidak menggagalkan pengiriman.
+        $notifikasi->buktiPembayaranBaru($p, $k);
 
         // Notifikasi owner (opsional, hanya bila FONNTE_TOKEN diisi); kegagalan tidak menggagalkan pengiriman.
         if ($wa->gatewayTersedia()) {

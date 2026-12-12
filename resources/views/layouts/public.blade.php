@@ -36,6 +36,7 @@
         <div class="flex items-center gap-3">
             
            @auth('pelanggan')
+    <a href="{{ route('notifikasi.index') }}" class="hidden sm:inline-flex items-center gap-1.5 text-burgundy hover:text-gold-dark transition" title="Notifikasi" aria-label="Notifikasi"><span class="text-xl" aria-hidden="true">🔔</span><x-notif-badge :n="$notifBelumDibaca ?? 0" /></a>
     <a href="{{ route('akun') }}" class="hidden sm:inline-flex items-center gap-2 border border-gold text-burgundy hover:bg-gold/10 font-semibold text-sm px-5 py-2.5 rounded-full transition">Akun Saya</a>
     <form method="POST" action="{{ route('pelanggan.logout') }}" class="hidden sm:block">
         @csrf
@@ -52,6 +53,7 @@
         <div class="px-6 py-4 flex flex-col gap-4 text-sm font-medium">
             @foreach ($nav as [$r, $t])<a href="{{ route($r) }}" class="{{ request()->routeIs($r . '*') ? 'text-burgundy font-semibold' : 'text-charcoal' }}">{{ $t }}</a>@endforeach
             @auth('pelanggan')
+                <a href="{{ route('notifikasi.index') }}" class="flex items-center gap-2 {{ request()->routeIs('notifikasi.*') ? 'text-burgundy font-semibold' : 'text-charcoal' }}">Notifikasi<x-notif-badge :n="$notifBelumDibaca ?? 0" /></a>
                 <a href="{{ route('akun') }}" class="{{ request()->routeIs('akun') ? 'text-burgundy font-semibold' : 'text-charcoal' }}">Akun Saya</a>
                 <form method="POST" action="{{ route('pelanggan.logout') }}">@csrf<button type="submit" class="w-full bg-gold text-burgundy-dark font-semibold text-center py-2.5 rounded-full">Logout</button></form>
             @else

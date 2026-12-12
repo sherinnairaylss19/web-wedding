@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\{KonfirmasiPembayaran, Pemesanan};
-use App\Services\KonfirmasiPembayaranService;
+use App\Services\{KonfirmasiPembayaranService, NotifikasiService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -15,18 +15,21 @@ use Illuminate\Support\Facades\Storage;
 class KonfirmasiPembayaranController extends Controller
 {
     /** Terima: konfirmasi menjadi catatan Pembayaran (Transfer + kanal), status DP/Lunas dihitung ulang. */
-    public function terima(Request $request, Pemesanan $pemesanan, KonfirmasiPembayaran $konfirmasi, KonfirmasiPembayaranService $layanan)
+    public function terima(Request $request, Pemesanan $pemesanan, KonfirmasiPembayaran $konfirmasi, KonfirmasiPembayaranService $layanan, NotifikasiService $notifikasi)
     {
         abort_unless((int) $konfirmasi->pemesanan_id === (int) $pemesanan->id, 404);
 
         $p = $layanan->terima($konfirmasi, $request->user());
+
+        // Notifikasi in-app untuk pelanggan (5E); kegagalan hanya dilaporkan, tidak menggagalkan penerimaan.
+        $notifikasi->pembayaranDiverifikasi($p, $konfirmasi, true, $p->wasChanged('status_pemesanan'));
 
         return back()->with('ok', 'Konfirmasi diterima dan dicatat sebagai pembayaran. Status: ' . $p->status_pembayaran . '.'
             . ($p->wasChanged('status_pemesanan') ? ' Pesanan otomatis dikonfirmasi karena DP sudah terpenuhi.' : ''));
     }
 
     /** Tolak: alasan wajib (dilihat pelanggan), tidak ada pembayaran yang dibuat. */
-    public function tolak(Request $request, Pemesanan $pemesanan, KonfirmasiPembayaran $konfirmasi, KonfirmasiPembayaranService $layanan)
+    public function tolak(Request $request, Pemesanan $pemesanan, KonfirmasiPembayaran $konfirmasi, KonfirmasiPembayaranService $layanan, NotifikasiService $notifikasi)
     {
         abort_unless((int) $konfirmasi->pemesanan_id === (int) $pemesanan->id, 404);
 
@@ -36,6 +39,9 @@ class KonfirmasiPembayaranController extends Controller
         );
 
         $layanan->tolak($konfirmasi, $request->user(), $d['alasan_tolak']);
+
+        // Notifikasi in-app untuk pelanggan (5E); alasan dibaca dari konfirmasi yang sudah diperbarui. Kegagalan hanya dilaporkan.
+        $notifikasi->pembayaranDiverifikasi($pemesanan, $konfirmasi->refresh(), false);
 
         return back()->with('ok', 'Konfirmasi pembayaran ditolak.');
     }

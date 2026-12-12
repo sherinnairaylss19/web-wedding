@@ -13,6 +13,9 @@ return [
     // Nomor untuk ditampilkan; selalu diturunkan dari nomor resmi agar teks dan tautan tidak pernah berbeda.
     'phone'     => '+62-' . preg_replace('/^(\d{3})(\d{4})(\d+)$/', '$1-$2-$3', substr($waAdmin, 2)),
     'email'     => env('IKES_EMAIL', 'ikesunaniwedding@gmail.com'),
+    // Email akun admin default (login panel admin dan alamat penerima notifikasi admin). Terpisah dari 'email' di atas,
+    // yaitu kontak publik usaha. Atur lewat .env: IKES_ADMIN_EMAIL.
+    'admin_email' => env('IKES_ADMIN_EMAIL') ?: 'ekimaulana102@gmail.com',
 
     // Kebijakan pembayaran. Ubah lewat .env (IKES_DP_PERSEN, IKES_PELUNASAN_HARI) tanpa menyentuh kode.
     // DP: persentase total biaya. Pembayaran yang mencapai nilai ini otomatis mengonfirmasi pesanan.
@@ -71,6 +74,15 @@ return [
         // ("Pesanan diterima" dan "Pesanan dikonfirmasi tim"). Bila ada tahapan SESUDAH itu yang sudah selesai, persiapan dianggap
         // berjalan dan pembatalan mandiri ditolak. Isi 1 bila konfirmasi tim juga harus dihitung sebagai persiapan.
         'pembatalan_tahap_awal' => (int) env('IKES_PEMBATALAN_TAHAP_AWAL', 2),
+    ],
+
+    // Pusat notifikasi in-app dan pengingat otomatis (App\Services\NotifikasiService, PengingatSoftLockService).
+    // pengingat_soft_lock_jam: pesanan menunggu DP diingatkan sekali saat tenggat soft-lock tinggal sekian jam (tidak lebih dari separuh
+    // lama soft-lock; 0 = nonaktif). email_pengingat: kirim juga email bila akun pelanggan punya email, lewat driver mail aplikasi
+    // (MAIL_MAILER=log di lokal menulis ke storage/logs, tanpa layanan berbayar). Perintah: php artisan pemesanan:ingatkan-soft-lock.
+    'notifikasi' => [
+        'pengingat_soft_lock_jam' => (int) env('IKES_PENGINGAT_SOFT_LOCK_JAM', 6),
+        'email_pengingat' => (bool) env('IKES_NOTIF_EMAIL', false),
     ],
 
     // Nomor WhatsApp. cek_aktif=true menolak nomor yang DIPASTIKAN tidak terdaftar di WhatsApp (butuh FONNTE_TOKEN dan

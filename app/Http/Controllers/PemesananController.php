@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePemesananRequest;
 use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, KelayakanTestimoniService, MilestonePesananService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
+use App\Services\{AturanPemesananService, EmailAdminService, KelayakanTestimoniService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -37,7 +37,7 @@ class PemesananController extends Controller
         ]);
     }
 
-    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone)
+    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone, NotifikasiService $notifikasi, EmailAdminService $email)
     {
         // Format, jendela tanggal H-30..H-90, dan maksimal 2 layanan berbeda sudah divalidasi di StorePemesananRequest.
         $d = $request->validated();
@@ -103,6 +103,10 @@ class PemesananController extends Controller
             $milestone->buatBawaan($p);
             return $p;
         });
+
+        // Notifikasi in-app untuk admin (5E); kegagalan hanya dilaporkan, tidak menggagalkan pemesanan.
+        $notifikasi->pesananBaru($p);
+        $email->pesananBaru($p);
 
         $this->notifikasiOwner($p, $wa);
 

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePengajuanRescheduleRequest;
-use App\Services\{PengajuanRescheduleService, WhatsAppService};
+use App\Services\{EmailAdminService, NotifikasiService, PengajuanRescheduleService, WhatsAppService};
 
 /**
  * Pelanggan mengajukan reschedule untuk pesanannya. Rute ada di balik middleware 'pelanggan' (tamu diarahkan ke /masuk);
@@ -12,10 +12,14 @@ use App\Services\{PengajuanRescheduleService, WhatsAppService};
  */
 class PengajuanRescheduleController extends Controller
 {
-    public function store(StorePengajuanRescheduleRequest $request, PengajuanRescheduleService $layanan, WhatsAppService $wa)
+    public function store(StorePengajuanRescheduleRequest $request, PengajuanRescheduleService $layanan, WhatsAppService $wa, NotifikasiService $notifikasi, EmailAdminService $email)
     {
         $p = $request->pemesanan();
         $r = $layanan->ajukan($p, $request->user('pelanggan'), $request->validated());
+
+        // Notifikasi in-app untuk admin (5E); kegagalan hanya dilaporkan, tidak menggagalkan pengajuan.
+        $notifikasi->rescheduleDiajukan($p, $r);
+        $email->rescheduleDiajukan($p, $r);
 
         // Notifikasi owner (opsional, hanya bila FONNTE_TOKEN diisi); kegagalan tidak menggagalkan pengajuan.
         if ($wa->gatewayTersedia()) {
