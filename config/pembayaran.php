@@ -19,6 +19,12 @@ return [
             'atas_nama' => env('PEMBAYARAN_VA_BCA_NAMA', env('PEMBAYARAN_VA_ATAS_NAMA')),
             'catatan' => env('PEMBAYARAN_VA_BCA_CATATAN'),
         ],
+    'qris' => [
+        'nama_merchant' => env('PEMBAYARAN_QRIS_MERCHANT', 'Shop'),
+        'nmid' => env('PEMBAYARAN_QRIS_NMID', 'ID1026557868266'),
+        'gambar' => env('PEMBAYARAN_QRIS_GAMBAR', 'images/qris.jpeg'),
+        'catatan' => env('PEMBAYARAN_QRIS_CATATAN', 'Scan kode QRIS menggunakan aplikasi bank atau e-wallet, lalu unggah bukti bayar.'),
+        ],
         'bni' => [
             'bank' => env('PEMBAYARAN_VA_BNI_BANK', 'BNI'),
             'nomor' => env('PEMBAYARAN_VA_BNI_NOMOR'),

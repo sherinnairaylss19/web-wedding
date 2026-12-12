@@ -19,8 +19,9 @@ class Pembayaran extends Model
      */
     public const KANAL_VA = 'Virtual Account';
     public const KANAL_MANUAL = 'Transfer Manual';
-    public const KANAL = [self::KANAL_VA, self::KANAL_MANUAL];
-
+    public const KANAL_QRIS = 'QRIS';
+    public const KANAL = [self::KANAL_VA, self::KANAL_MANUAL, self::KANAL_QRIS];
+    
     /** withTrashed: pembayaran pesanan yang dihapus lunak tetap terbaca dan ikut laporan. */
     public function pemesanan() { return $this->belongsTo(Pemesanan::class)->withTrashed(); }
 

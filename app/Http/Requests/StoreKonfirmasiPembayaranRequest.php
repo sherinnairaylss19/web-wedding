@@ -51,8 +51,14 @@ class StoreKonfirmasiPembayaranRequest extends FormRequest
             'kanal' => ['required', Rule::in(Pembayaran::KANAL)],
             'nominal' => ['required', 'integer', 'min:1', 'max:100000000000'],
             'tanggal_bayar' => ['required', 'date_format:Y-m-d', "before_or_equal:{$hariIni}", "after_or_equal:{$sejak}"],
-            // Transfer manual: bukti wajib. Virtual Account: cukup nomor referensi, atau bukti bila referensi kosong.
-            'bukti_transfer' => [$kanal === Pembayaran::KANAL_MANUAL ? 'required' : 'nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            // Transfer manual & QRIS: bukti wajib. Virtual Account: cukup nomor referensi, atau bukti bila referensi kosong.
+            'bukti_transfer' => [
+                in_array($kanal, [Pembayaran::KANAL_MANUAL, Pembayaran::KANAL_QRIS], true) ? 'required' : 'nullable',
+                'file',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:4096',
+            ],
             'referensi' => [$kanal === Pembayaran::KANAL_VA ? 'required_without:bukti_transfer' : 'nullable', 'string', 'max:60', 'regex:/^[A-Za-z0-9 .\/_-]+$/'],
             'catatan' => ['nullable', 'string', 'max:255'],
         ];
@@ -73,7 +79,8 @@ class StoreKonfirmasiPembayaranRequest extends FormRequest
             'tanggal_bayar.date_format' => 'Format tanggal pembayaran tidak valid.',
             'tanggal_bayar.before_or_equal' => 'Tanggal pembayaran tidak boleh di masa depan.',
             'tanggal_bayar.after_or_equal' => 'Tanggal pembayaran tidak boleh sebelum pesanan dibuat.',
-            'bukti_transfer.required' => 'Bukti transfer wajib diunggah untuk transfer manual.',
+            'kanal.required' => 'Pilih kanal pembayaran (Virtual Account, Transfer Manual, atau QRIS).',
+            'bukti_transfer.required' => 'Bukti pembayaran wajib diunggah untuk Transfer Manual dan QRIS.',
             'bukti_transfer.image' => 'Bukti transfer harus berupa gambar.',
             'bukti_transfer.mimes' => 'Format bukti harus JPG, PNG, atau WEBP.',
             'bukti_transfer.max' => 'Ukuran bukti maksimal 4 MB.',

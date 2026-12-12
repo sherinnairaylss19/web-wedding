@@ -170,6 +170,45 @@
                 </div>
             @endif
 
+            @php
+                $qrisCfg = config('pembayaran.qris', []);
+                $qrisGambar = $qrisCfg['gambar'] ?? 'images/qris.jpeg';
+                $qrisUrl = asset(ltrim($qrisGambar, '/'));
+                $nominalAwalQris = (int) old('nominal', $jenisAwal === 'DP' ? $nominalDp : $sisa);
+            @endphp
+            <div id="boxQris" class="hidden rounded-xl bg-ivory border border-gold/40 p-4 sm:p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gold/20 pb-3">
+                    <div>
+                        <p class="text-xs uppercase tracking-wider text-charcoal/50">Pembayaran QRIS</p>
+                        <p class="font-semibold text-burgundy text-sm">{{ $qrisCfg['nama_merchant'] ?? 'Shop' }}@if (!empty($qrisCfg['nmid'])) <span class="font-normal text-charcoal/70">· NMID: <span class="font-mono">{{ $qrisCfg['nmid'] }}</span></span>@endif</p>
+                    </div>
+                    <div class="text-left sm:text-right">
+                        <p class="text-[11px] text-charcoal/50">Nominal dibayar</p>
+                        <p id="qris_nominal_tampil" class="font-semibold text-burgundy text-sm">{{ rupiah($nominalAwalQris) }}</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-center gap-4">
+                    <img src="{{ $qrisUrl }}" alt="Kode QRIS {{ $qrisCfg['nama_merchant'] ?? 'Shop' }}" class="w-44 h-44 object-contain rounded-lg border border-gold/30 bg-white p-2 shrink-0">
+                    <div class="space-y-2.5 text-xs text-charcoal/80 w-full">
+                        <p class="font-semibold text-burgundy">Langkah pembayaran QRIS:</p>
+                        <ol class="list-decimal list-inside space-y-1 text-charcoal/75">
+                            <li>Buka aplikasi bank atau dompet digital pendukung QRIS, lalu scan kode QR di samping.</li>
+                            <li>Masukkan nominal pembayaran sesuai isian form (saat ini <strong id="qris_nominal_teks">{{ rupiah($nominalAwalQris) }}</strong>) dan selesaikan transaksi.</li>
+                            <li>Simpan bukti transaksi, lalu unggah pada kolom <strong>Bukti Transfer</strong> di bawah.</li>
+                        </ol>
+                        @if (!empty($qrisCfg['catatan']))
+                            <p class="text-[11px] text-charcoal/60">{{ $qrisCfg['catatan'] }}</p>
+                        @endif
+                        <div class="pt-1">
+                            <a href="{{ $qrisUrl }}" download="QRIS-{{ \Illuminate\Support\Str::slug($qrisCfg['nama_merchant'] ?? 'Ikes-Gallery') }}.jpg" class="btn btn-o py-2 px-3.5 text-xs inline-flex items-center gap-1.5">
+                                Unduh Gambar QRIS
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="grid sm:grid-cols-2 gap-4">
                 <div>
                     <label for="k_jenis" class="lbl">Jenis Pembayaran <span class="text-red-600">*</span></label>
@@ -476,11 +515,37 @@
     const f = document.getElementById('formKonfirmasi');
     if (!f) return;
     const jenis = f.elements.jenis_pembayaran, nom = f.elements.nominal, kanal = f.elements.kanal, hint = document.getElementById('k_hint_bukti');
-    const nominalDp = {{ (int) $nominalDp }}, nominalLunas = {{ (int) $sisa }}, va = @json(\App\Models\Pembayaran::KANAL_VA);
-    jenis.addEventListener('change', () => { nom.value = jenis.value === 'DP' ? nominalDp : nominalLunas; });
-    const ubahHint = () => { hint.textContent = kanal.value === va ? '(opsional bila nomor referensi diisi · JPG/PNG/WEBP, maks 4 MB)' : '(wajib untuk Transfer Manual · JPG/PNG/WEBP, maks 4 MB)'; };
-    kanal.addEventListener('change', ubahHint);
-    ubahHint();
+    const boxQris = document.getElementById('boxQris');
+    const qrisNomTampil = document.getElementById('qris_nominal_tampil');
+    const qrisNomTeks = document.getElementById('qris_nominal_teks');
+    const nominalDp = {{ (int) $nominalDp }}, nominalLunas = {{ (int) $sisa }};
+    const va = @json(\App\Models\Pembayaran::KANAL_VA), qris = @json(\App\Models\Pembayaran::KANAL_QRIS);
+    const fmtRp = (val) => 'Rp' + Number(val || 0).toLocaleString('id-ID');
+    const sinkronNominalQris = () => {
+        const formatted = fmtRp(nom.value);
+        if (qrisNomTampil) qrisNomTampil.textContent = formatted;
+        if (qrisNomTeks) qrisNomTeks.textContent = formatted;
+    };
+    jenis.addEventListener('change', () => {
+        nom.value = jenis.value === 'DP' ? nominalDp : nominalLunas;
+        sinkronNominalQris();
+    });
+    nom.addEventListener('input', sinkronNominalQris);
+    const ubahKanal = () => {
+        if (kanal.value === va) {
+            hint.textContent = '(opsional bila nomor referensi diisi · JPG/PNG/WEBP, maks 4 MB)';
+        } else if (kanal.value === qris) {
+            hint.textContent = '(wajib untuk QRIS · JPG/PNG/WEBP, maks 4 MB)';
+        } else {
+            hint.textContent = '(wajib untuk Transfer Manual · JPG/PNG/WEBP, maks 4 MB)';
+        }
+        if (boxQris) {
+            boxQris.classList.toggle('hidden', kanal.value !== qris);
+        }
+        sinkronNominalQris();
+    };
+    kanal.addEventListener('change', ubahKanal);
+    ubahKanal();
 })();
 </script>
 @endpush
