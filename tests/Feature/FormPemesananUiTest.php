@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Admin, DetailPemesanan, Klien, Layanan, Pelanggan, Pemesanan};
+use App\Models\{Admin, DetailPemesanan, ItemTambahan, Klien, Layanan, Pelanggan, Pemesanan};
 use App\Services\AturanPemesananService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\URL;
@@ -84,6 +84,37 @@ class FormPemesananUiTest extends TestCase
             ->assertSee('items[__I__][custom_request]', false)
             ->assertDontSee('name="catatan"', false)
             ->assertDontSee('Catatan Tambahan');
+    }
+
+    public function test_form_memuat_katalog_layanan_dengan_filter_dan_tombol_pilih(): void
+    {
+        $l = $this->layanan();
+        $c = $this->layanan('Prasmanan', 'Catering', 75_000);
+        $mati = $this->layanan('Paket Nonaktif');
+        $mati->update(['aktif' => false]);
+
+        $this->actingAs($this->pelanggan(), 'pelanggan')->get('/pemesanan')->assertOk()
+            ->assertSee('Lihat Semua Layanan &amp; Harga', false)
+            ->assertSee('id="dlgKatalog"', false)
+            ->assertSee('data-filter="Semua"', false)->assertSee('data-filter="Wedding"', false)->assertSee('data-filter="Catering"', false)
+            ->assertSee('data-pilih-paket="' . $l->id . '"', false)
+            ->assertSee('data-pilih-paket="' . $c->id . '"', false)
+            ->assertDontSee('data-pilih-paket="' . $mati->id . '"', false);
+    }
+
+    public function test_form_memuat_pilihan_item_tambahan_aktif_dan_opsi_ketik_manual(): void
+    {
+        $this->layanan();
+        ItemTambahan::create(['nama' => 'Photobooth', 'harga' => 1_500_000, 'satuan' => ItemTambahan::SATUAN_TETAP]);
+        ItemTambahan::create(['nama' => 'Es Krim Lama', 'harga' => 5000, 'satuan' => ItemTambahan::SATUAN_PER_PORSI, 'kategori' => 'Catering', 'aktif' => false]);
+
+        $this->actingAs($this->pelanggan(), 'pelanggan')->get('/pemesanan')->assertOk()
+            ->assertSee('data-pilih-benefit', false)
+            ->assertSee('data-cari-item', false)
+            ->assertSee('data-dihapus-daftar', false)
+            ->assertSee('Lainnya (ketik manual)')
+            ->assertSee('"nama":"Photobooth","harga":1500000', false)
+            ->assertDontSee('Es Krim Lama');
     }
 
     public function test_form_menampilkan_aturan_pemesanan(): void

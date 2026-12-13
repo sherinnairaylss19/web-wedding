@@ -54,21 +54,50 @@
 
     /* ---------- Kotak Benefit Layanan ---------- */
 
-    function barisBenefit(r, teks) {
-        const li = el('li', 'flex items-center gap-2');
+    const kunci = s => (rapikan([s])[0] || '').toLowerCase();
+    const addonUntuk = r => (cfg.addon || []).filter(a => !a.kategori || a.kategori === kategori(r));
+    const bawaan = r => new Set((cfg.katalog[idLayanan(r)] || []).map(kunci));
+    const labelHarga = a => '+ ' + rp(a.harga) + (a.satuan === 'per_porsi' ? ' per porsi/box' : ' (sekali)');
+
+    // Sama dengan urutan pencocokan di server: benefit bawaan dulu, lalu item tambahan; selain itu di luar katalog.
+    function cocokkan(r, teks) {
+        const k = kunci(teks);
+        if (!k) return { tipe: 'kosong' };
+        if (bawaan(r).has(k)) return { tipe: 'bawaan' };
+        const a = addonUntuk(r).find(x => kunci(x.nama) === k);
+        return a ? { tipe: 'addon', item: a } : { tipe: 'custom' };
+    }
+
+    // Keterangan di bawah poin. Hanya informasi; harga dan penanda "perlu penawaran" tetap ditentukan server.
+    function tandai(r, li) {
+        const input = q(li, '[data-poin]'), ket = q(li, '[data-ket]'), c = cocokkan(r, input.value);
+        const manual = c.tipe === 'custom' || (c.tipe === 'kosong' && input.hasAttribute('data-manual'));
+        ket.textContent = c.tipe === 'addon' ? 'Item tambahan · ' + labelHarga(c.item) : manual ? 'Di luar katalog · perlu penawaran harga' : '';
+        ket.className = 'text-[11px] mt-1 ' + (manual ? 'text-amber-700' : 'text-gold-dark');
+        ket.hidden = !ket.textContent;
+    }
+
+    function barisBenefit(r, teks, manual) {
+        const li = el('li'), atas = el('div', 'flex items-center gap-2'), ket = el('p');
+        ket.setAttribute('data-ket', '');
         const input = el('input', 'inp flex-1 min-w-0 text-sm');
         input.type = 'text';
         input.name = 'items[' + r.dataset.index + '][custom_benefits][]';
         input.maxLength = cfg.maksPanjang;
         input.value = teks;
-        input.placeholder = 'Tulis benefit';
+        input.placeholder = manual ? 'Tulis permintaan Anda (maks. ' + cfg.maksPanjang + ' karakter)' : 'Tulis benefit';
         input.setAttribute('aria-label', 'Benefit layanan');
+        if (manual) input.setAttribute('data-manual', '');
+        // Item dari katalog dikunci: mengubah namanya akan membuatnya dianggap di luar katalog. Hapus lalu pilih ulang.
+        else input.readOnly = cocokkan(r, teks).tipe === 'addon';
         input.setAttribute('data-poin', '');
         const hapus = el('button', 'shrink-0 text-charcoal/40 hover:text-red-600 text-2xl leading-none px-2', '×');
         hapus.type = 'button';
         hapus.setAttribute('aria-label', 'Hapus benefit');
         hapus.setAttribute('data-hapus-benefit', '');
-        li.append(input, hapus);
+        atas.append(input, hapus);
+        li.append(atas, ket);
+        tandai(r, li);
         return li;
     }
 
@@ -77,6 +106,35 @@
         q(r, '[data-benefit-jumlah]').textContent = n + '/' + cfg.maksBenefit + ' poin';
         q(r, '[data-benefit-kosong]').hidden = n > 0;
         q(r, '[data-tambah-benefit]').disabled = n >= cfg.maksBenefit;
+        if (n >= cfg.maksBenefit) tutupPilihan(r);
+        isiDihapus(r);
+    }
+
+    // Benefit bawaan paket yang sudah dihapus (atau diubah namanya) klien, masing-masing dengan tombol "Kembalikan".
+    function isiDihapus(r) {
+        const poin = Array.from(r.querySelectorAll('[data-poin]'), i => kunci(i.value)), ada = new Set(poin);
+        const hilang = (cfg.katalog[idLayanan(r)] || []).filter(t => !ada.has(kunci(t)));
+        q(r, '[data-dihapus-daftar]').replaceChildren(...hilang.map(t => {
+            const li = el('li', 'flex items-center justify-between gap-3');
+            const b = el('button', 'shrink-0 text-xs font-medium text-burgundy hover:text-gold-dark underline transition disabled:opacity-40 disabled:cursor-not-allowed', 'Kembalikan');
+            b.type = 'button';
+            b.disabled = poin.length >= cfg.maksBenefit;
+            b.setAttribute('data-kembalikan', t);
+            b.setAttribute('aria-label', 'Kembalikan benefit ' + t);
+            li.append(el('span', 'text-xs text-charcoal/50 line-through min-w-0 break-words', t), b);
+            return li;
+        }));
+        q(r, '[data-dihapus]').hidden = !hilang.length;
+    }
+
+    // Disisipkan kembali sesuai urutan benefit paket.
+    function kembalikan(r, teks) {
+        if (r.querySelectorAll('[data-poin]').length >= cfg.maksBenefit) return;
+        const urut = (cfg.katalog[idLayanan(r)] || []).map(kunci), posisi = urut.indexOf(kunci(teks));
+        const sesudah = Array.from(r.querySelectorAll('[data-poin]')).find(i => urut.indexOf(kunci(i.value)) > posisi);
+        const li = barisBenefit(r, teks);
+        if (sesudah) sesudah.closest('li').before(li); else q(r, '[data-benefit-daftar]').appendChild(li);
+        statusBenefit(r);
     }
 
     // Isi ulang hanya bila layanan baris ini berganti, agar suntingan klien tidak tertimpa.
@@ -91,16 +149,55 @@
         // data-lama = isian sebelum validasi server gagal; dipakai sekali saat halaman dimuat.
         const daftar = !id ? [] : (r.dataset.lama !== undefined ? JSON.parse(r.dataset.lama) : (cfg.katalog[id] || []));
         delete r.dataset.lama;
+        tutupPilihan(r);
         q(r, '[data-benefit-daftar]').replaceChildren(...daftar.map(t => barisBenefit(r, t)));
         statusBenefit(r);
     }
 
-    function tambahBenefit(r, setelah) {
+    // teks kosong + manual = poin "Lainnya (ketik manual)"; teks = nama item katalog yang dipilih.
+    function tambahBenefit(r, teks, setelah) {
         if (r.querySelectorAll('[data-poin]').length >= cfg.maksBenefit) return;
-        const li = barisBenefit(r, '');
+        const li = barisBenefit(r, teks, !teks);
         if (setelah) setelah.after(li); else q(r, '[data-benefit-daftar]').appendChild(li);
         statusBenefit(r);
-        li.querySelector('input').focus();
+        if (!teks) li.querySelector('input').focus();
+    }
+
+    /* ---------- Pilihan item tambahan ---------- */
+
+    function tutupPilihan(r) {
+        q(r, '[data-pilih-benefit]').hidden = true;
+        q(r, '[data-tambah-benefit]').setAttribute('aria-expanded', 'false');
+    }
+
+    function isiPilihan(r) {
+        const cari = kunci(q(r, '[data-cari-item]').value), semua = addonUntuk(r), paket = bawaan(r);
+        const terpakai = new Set(Array.from(r.querySelectorAll('[data-poin]'), i => kunci(i.value)));
+        const cocok = semua.filter(a => kunci(a.nama).includes(cari));
+        q(r, '[data-item-daftar]').replaceChildren(...cocok.map(a => {
+            const li = el('li'), b = el('button', 'w-full flex justify-between items-baseline gap-3 px-2 py-2 text-left text-xs rounded-lg hover:bg-white transition disabled:opacity-40 disabled:cursor-not-allowed');
+            b.type = 'button';
+            b.disabled = terpakai.has(kunci(a.nama));
+            b.setAttribute('data-item', a.nama);
+            // Nama yang sama dengan benefit bawaan dihitung server sebagai bawaan (tanpa tambahan biaya).
+            const info = b.disabled ? 'Sudah dipilih' : paket.has(kunci(a.nama)) ? 'Termasuk paket' : labelHarga(a);
+            b.append(el('span', 'text-charcoal min-w-0 break-words', a.nama), el('span', 'shrink-0 font-semibold text-burgundy', info));
+            li.appendChild(b);
+            return li;
+        }));
+        const kosong = q(r, '[data-item-kosong]');
+        kosong.textContent = semua.length ? 'Tidak ada item yang cocok.' : 'Belum ada item tambahan untuk layanan ini.';
+        kosong.hidden = cocok.length > 0;
+    }
+
+    function bukaPilihan(r) {
+        if (!q(r, '[data-pilih-benefit]').hidden) return tutupPilihan(r);
+        baris().forEach(tutupPilihan);
+        q(r, '[data-cari-item]').value = '';
+        isiPilihan(r);
+        q(r, '[data-pilih-benefit]').hidden = false;
+        q(r, '[data-tambah-benefit]').setAttribute('aria-expanded', 'true');
+        q(r, '[data-cari-item]').focus();
     }
 
     /* ---------- Pratinjau harga ---------- */
@@ -135,9 +232,9 @@
     function jadwalkan(jeda = 400) {
         const { rows, items } = muatan();
         baris().forEach(r => { if (!idLayanan(r)) q(r, '[data-rincian]').hidden = true; });
-        const kunci = JSON.stringify(items);
-        if (kunci === kunciTerakhir) return;
-        kunciTerakhir = kunci;
+        const sidik = JSON.stringify(items);
+        if (sidik === kunciTerakhir) return;        // tidak ada yang mengubah harga
+        kunciTerakhir = sidik;
         const no = ++nomor;
         clearTimeout(timer);
         if (ctrl) ctrl.abort();
@@ -274,21 +371,55 @@
         sync();
     });
     rowsEl.addEventListener('input', e => {
+        if (e.target.matches('[data-poin]')) {
+            tandai(e.target.closest('[data-row]'), e.target.closest('li'));
+            isiDihapus(e.target.closest('[data-row]'));
+        }
+        if (e.target.matches('[data-cari-item]')) isiPilihan(e.target.closest('[data-row]'));
         if (e.target.matches('[data-jumlah], [data-poin]')) jadwalkan();
         if (e.target.matches('[data-request]')) hitungHuruf(e.target);
     });
     rowsEl.addEventListener('keydown', e => {
-        if (e.key !== 'Enter' || !e.target.matches('[data-poin]')) return;
+        const r = e.target.closest('[data-row]');
+        if (e.key === 'Escape' && e.target.closest('[data-pilih-benefit]')) {
+            e.preventDefault();
+            tutupPilihan(r);
+            return q(r, '[data-tambah-benefit]').focus();
+        }
+        if (e.key !== 'Enter') return;
+        // Enter pada pencarian memilih hasil pertama; Enter tidak boleh mengirim form.
+        if (e.target.matches('[data-cari-item]')) {
+            e.preventDefault();
+            if (e.target.value.trim()) q(r, '[data-item]:not(:disabled)')?.click();
+            return;
+        }
+        // Enter pada kolom benefit menambah poin manual baru.
+        if (!e.target.matches('[data-poin]')) return;
         e.preventDefault();
-        tambahBenefit(e.target.closest('[data-row]'), e.target.closest('li'));
+        tambahBenefit(r, '', e.target.closest('li'));
     });
     rowsEl.addEventListener('click', e => {
         const r = e.target.closest('[data-row]');
         if (!r) return;
-        if (e.target.closest('[data-tambah-benefit]')) tambahBenefit(r);
-        else if (e.target.closest('[data-hapus-benefit]')) {
+        const item = e.target.closest('[data-item]');
+        if (e.target.closest('[data-tambah-benefit]')) bukaPilihan(r);
+        else if (item) {
+            tambahBenefit(r, item.dataset.item);
+            tutupPilihan(r);
+            q(r, '[data-tambah-benefit]').focus();
+            jadwalkan();
+        } else if (e.target.closest('[data-kembalikan]')) {
+            kembalikan(r, e.target.closest('[data-kembalikan]').dataset.kembalikan);
+            if (!q(r, '[data-pilih-benefit]').hidden) isiPilihan(r);
+            (q(r, '[data-kembalikan]:not(:disabled)') || q(r, '[data-benefit-daftar] [data-poin]')).focus();
+            jadwalkan();
+        } else if (e.target.closest('[data-item-manual]')) {
+            tutupPilihan(r);
+            tambahBenefit(r, '');
+        } else if (e.target.closest('[data-hapus-benefit]')) {
             e.target.closest('li').remove();
             statusBenefit(r);
+            if (!q(r, '[data-pilih-benefit]').hidden) isiPilihan(r);
             q(r, '[data-tambah-benefit]').focus();
             jadwalkan();
         } else if (e.target.closest('[data-hapus-baris]') && baris().length > 1) {
@@ -314,6 +445,66 @@
     });
     // Kembali lewat tombol Back: aktifkan lagi kolom yang dinonaktifkan saat submit.
     window.addEventListener('pageshow', () => rowsEl.querySelectorAll('[data-poin]:disabled').forEach(i => { i.disabled = false; }));
+
+    /* ---------- Katalog layanan ("Lihat Semua Layanan & Harga") ---------- */
+
+    const katalog = document.getElementById('dlgKatalog');
+    let barisAktif = null, tujuan = null;
+    rowsEl.addEventListener('focusin', e => { barisAktif = e.target.closest('[data-row]'); });
+
+    // Baris kosong didahulukan agar pilihan sebelumnya tidak tertimpa; bila semua terisi, baris yang terakhir disentuh.
+    function barisTujuan() {
+        const semua = baris(), aktif = semua.includes(barisAktif) ? barisAktif : null;
+        if (aktif && !idLayanan(aktif)) return aktif;
+        return semua.find(r => !idLayanan(r)) || aktif || semua[0];
+    }
+
+    function saring(kat) {
+        let tampil = 0;
+        katalog.querySelectorAll('[data-kartu]').forEach(k => {
+            k.hidden = kat !== 'Semua' && k.dataset.kategori !== kat;
+            if (!k.hidden) tampil++;
+        });
+        katalog.querySelectorAll('[data-filter]').forEach(b => {
+            const aktif = b.dataset.filter === kat;
+            b.classList.toggle('tab-active', aktif);
+            b.setAttribute('aria-pressed', String(aktif));
+        });
+        q(katalog, '[data-katalog-kosong]').hidden = tampil > 0;
+    }
+
+    document.getElementById('bukaKatalog').addEventListener('click', () => {
+        tujuan = barisTujuan();
+        const id = idLayanan(tujuan), nama = id ? q(tujuan, '[data-layanan]').selectedOptions[0].dataset.nama : '';
+        q(katalog, '[data-katalog-tujuan]').textContent = 'Pilihan akan mengisi layanan ke-' + (baris().indexOf(tujuan) + 1)
+            + (id ? ' (saat ini ' + nama + '). Benefit yang sudah Anda ubah ikut diganti.' : '.');
+        katalog.querySelectorAll('[data-pilih-paket]').forEach(b => {
+            b.textContent = b.dataset.pilihPaket === id ? 'Sedang Dipilih ✓' : 'Pilih Paket Ini';
+        });
+        saring('Semua');
+        document.documentElement.classList.add('overflow-hidden');
+        katalog.showModal();
+        q(katalog, '[data-katalog-isi]').scrollTop = 0;
+    });
+
+    katalog.addEventListener('close', () => document.documentElement.classList.remove('overflow-hidden'));
+    katalog.addEventListener('click', e => {
+        // Klik pada latar gelap (elemen dialog itu sendiri) atau tombol × menutup katalog; Esc ditangani browser.
+        if (e.target === katalog || e.target.closest('[data-tutup-katalog]')) return katalog.close();
+        const filter = e.target.closest('[data-filter]');
+        if (filter) return saring(filter.dataset.filter);
+        const pilih = e.target.closest('[data-pilih-paket]');
+        if (!pilih) return;
+        const select = q(tujuan, '[data-layanan]');
+        katalog.close();
+        // Paket yang sama tidak memicu change, agar jumlah dan benefit yang sudah diisi tidak direset.
+        if (select.value !== pilih.dataset.pilihPaket) {
+            select.value = pilih.dataset.pilihPaket;
+            select.dispatchEvent(new Event('change', { bubbles: true }));   // jumlah, benefit, dan harga dihitung ulang
+        }
+        select.focus({ preventScroll: true });
+        tujuan.scrollIntoView({ block: 'center' });
+    });
 
     sync(0);
 })();

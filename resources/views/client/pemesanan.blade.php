@@ -84,7 +84,10 @@
         <div class="pt-2"><h2 class="font-serif text-xl text-burgundy">Detail Acara</h2><div class="h-px bg-gradient-to-r from-gold/60 to-transparent mt-2"></div></div>
 
         <div>
-            <label class="lbl">Layanan <span class="text-red-600">*</span></label>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label class="lbl !mb-0">Layanan <span class="text-red-600">*</span></label>
+                <button type="button" id="bukaKatalog" class="btn btn-sm btn-o" aria-haspopup="dialog" aria-controls="dlgKatalog">Lihat Semua Layanan &amp; Harga</button>
+            </div>
             <div id="errLayanan" class="rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 mb-3" role="alert" @unless ($errors->has('items')) hidden @endunless>{{ $errors->first('items') }}</div>
             <div id="rows" class="space-y-3" data-maks="{{ $maksLayanan }}" data-next="{{ $indeksBerikut }}">
                 @foreach ($awal as $i => $it)
@@ -141,6 +144,7 @@
 
     </aside>
 </section>
+@include('client._katalog-layanan', ['layanan' => $layanan])
 @endsection
 @push('scripts')
 <script>

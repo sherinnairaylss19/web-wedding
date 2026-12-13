@@ -11,9 +11,13 @@ use Illuminate\Validation\Rule;
 /** Master item tambahan (add-on) berharga. Menjawab JSON untuk permintaan JSON, selain itu kembali ke halaman asal. */
 class ItemTambahanController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(['data' => ItemTambahan::urut()->get()]);
+        $daftar = ItemTambahan::urut()->get();
+
+        return $request->expectsJson()
+            ? response()->json(['data' => $daftar])
+            : view('admin.item-tambahan.index', ['daftar' => $daftar]);
     }
 
     public function store(Request $request)
@@ -28,6 +32,14 @@ class ItemTambahanController extends Controller
         $itemTambahan->update($this->data($request, $itemTambahan));
 
         return $this->jawab($request, 'Item tambahan diperbarui.', $itemTambahan);
+    }
+
+    /** Tampilkan / sembunyikan dari pilihan add-on tanpa menghapus. */
+    public function aktif(Request $request, ItemTambahan $itemTambahan)
+    {
+        $itemTambahan->update(['aktif' => ! $itemTambahan->aktif]);
+
+        return $this->jawab($request, $itemTambahan->aktif ? 'Item tambahan diaktifkan.' : 'Item tambahan dinonaktifkan.', $itemTambahan);
     }
 
     /** Aman dihapus: pesanan yang sudah ada menyimpan potret nama dan harganya sendiri. */
@@ -60,6 +72,16 @@ class ItemTambahanController extends Controller
             'aktif' => 'nullable|boolean',
             'urutan' => 'nullable|integer|min:0|max:65535',
         ], [
+            'nama.required' => 'Nama item wajib diisi.',
+            'nama.max' => 'Nama item maksimal :max karakter.',
+            'harga.required' => 'Harga wajib diisi.',
+            'harga.integer' => 'Harga harus berupa angka bulat (rupiah).',
+            'harga.min' => 'Harga minimal Rp 1.',
+            'harga.max' => 'Harga terlalu besar.',
+            'satuan.required' => 'Tipe satuan wajib dipilih.',
+            'satuan.in' => 'Tipe satuan tidak dikenal.',
+            'urutan.integer' => 'Urutan harus berupa angka bulat.',
+            'urutan.max' => 'Urutan maksimal :max.',
             'kategori.required_if' => 'Item per porsi harus berkategori Catering.',
             'kategori.in' => 'Item per porsi harus berkategori Catering.',
         ]);

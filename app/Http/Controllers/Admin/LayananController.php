@@ -44,7 +44,12 @@ class LayananController extends Controller
 
     private function pesan(): array
     {
-        return ['harga_normal.gt' => 'Harga normal (coret) harus lebih besar dari harga jual.'];
+        return [
+            'harga_normal.gt' => 'Harga normal (coret) harus lebih besar dari harga jual.',
+            'benefit_harga.*.integer' => 'Harga poin benefit harus berupa angka bulat (rupiah).',
+            'benefit_harga.*.min' => 'Harga poin benefit tidak boleh negatif.',
+            'benefit_harga.*.max' => 'Harga poin benefit terlalu besar.',
+        ];
     }
 
     /** Checkbox yang tidak dicentang tidak terkirim sama sekali, jadi nilainya dibaca dari boolean(); urutan kosong = 0. */
@@ -80,8 +85,10 @@ class LayananController extends Controller
             $items[] = [
                 'nama' => $nama,
                 'harga' => is_array($harga) ? ($harga[$i] ?? null) : ($ada['harga'] ?? null),
-                'satuan' => (is_array($satuan) ? ($satuan[$i] ?? null) : null)
-                    ?? (($ada['harga'] ?? null) ? $ada['satuan'] : Layanan::satuanBenefitBawaan($d['kategori'])),
+                // Paket Wedding selalu nominal tetap; Catering mengikuti kiriman form, data lama, lalu bawaan (per porsi).
+                'satuan' => $d['kategori'] === 'Wedding' ? ItemTambahan::SATUAN_TETAP
+                    : ((is_array($satuan) ? ($satuan[$i] ?? null) : null)
+                        ?? (($ada['harga'] ?? null) ? $ada['satuan'] : Layanan::satuanBenefitBawaan($d['kategori']))),
             ];
         }
         $benefit = Layanan::susunBenefit($items, $d['kategori']);

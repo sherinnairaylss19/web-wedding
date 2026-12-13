@@ -32,7 +32,18 @@
         <input type="hidden" name="items[{{ $i }}][custom_benefits][]" value="" data-penanda disabled>
         <ul class="space-y-2" data-benefit-daftar></ul>
         <p class="text-xs text-charcoal/50" data-benefit-kosong hidden>Belum ada poin benefit.</p>
-        <button type="button" class="mt-2 text-xs font-medium text-burgundy hover:text-gold-dark transition disabled:opacity-40 disabled:cursor-not-allowed" data-tambah-benefit>＋ Tambah Benefit</button>
+        <div class="mt-2 rounded-lg border border-dashed border-gold/40 px-3 py-2" data-dihapus hidden>
+            <p class="text-[11px] text-charcoal/50 mb-1">Benefit bawaan yang dihapus</p>
+            <ul class="space-y-1" data-dihapus-daftar></ul>
+        </div>
+        <button type="button" class="mt-2 text-xs font-medium text-burgundy hover:text-gold-dark transition disabled:opacity-40 disabled:cursor-not-allowed" aria-expanded="false" data-tambah-benefit>＋ Tambah Benefit</button>
+        {{-- Pilihan item tambahan; daftarnya diisi JS dari IKES_PEMESANAN.addon sesuai kategori layanan. --}}
+        <div class="mt-2 rounded-xl border border-gold/50 bg-ivory p-2" data-pilih-benefit hidden>
+            <input type="search" class="inp w-full text-sm" placeholder="Cari item tambahan…" aria-label="Cari item tambahan" autocomplete="off" data-cari-item>
+            <ul class="mt-2 max-h-56 overflow-y-auto" data-item-daftar></ul>
+            <p class="text-xs text-charcoal/50 px-2 py-2" data-item-kosong hidden></p>
+            <button type="button" class="w-full mt-1 border-t border-gold/30 px-2 pt-2 pb-1 text-left text-xs font-medium text-burgundy hover:text-gold-dark transition" data-item-manual>Lainnya (ketik manual)</button>
+        </div>
         <p class="text-xs text-red-600 mt-1" role="alert" data-benefit-error>{{ $err('custom_benefits') }}</p>
     </div>
 

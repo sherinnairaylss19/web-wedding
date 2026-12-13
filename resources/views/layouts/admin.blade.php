@@ -9,7 +9,7 @@
 </head>
 @php
     $menu = [['admin.dashboard', 'admin.dashboard', '📊', 'Dashboard'], ['admin.pemesanan.index', 'admin.pemesanan.*', '📋', 'Pemesanan'], ['admin.notifikasi.index', 'admin.notifikasi.*', '🔔', 'Notifikasi'], ['admin.kapasitas.index', 'admin.kapasitas.*', '🗓️', 'Kapasitas Tanggal'], ['admin.laporan', 'admin.laporan*', '💰', 'Laporan Keuangan'], ['admin.pengeluaran.index', 'admin.pengeluaran.*', '💸', 'Pengeluaran'],
-             ['admin.layanan.index', 'admin.layanan.*', '🛎️', 'Katalog Layanan'], ['admin.galeri.index', 'admin.galeri.*', '🖼️', 'Galeri'], ['admin.klien.index', 'admin.klien.*', '👥', 'Data Klien'], ['admin.testimoni.index', 'admin.testimoni.*', '⭐', 'Testimoni']];
+             ['admin.layanan.index', 'admin.layanan.*', '🛎️', 'Katalog Layanan'], ['admin.item-tambahan.index', 'admin.item-tambahan.*', '➕', 'Item Tambahan'], ['admin.galeri.index', 'admin.galeri.*', '🖼️', 'Galeri'], ['admin.klien.index', 'admin.klien.*', '👥', 'Data Klien'], ['admin.testimoni.index', 'admin.testimoni.*', '⭐', 'Testimoni']];
 @endphp
 <body class="antialiased">
 <div class="flex min-h-screen">
