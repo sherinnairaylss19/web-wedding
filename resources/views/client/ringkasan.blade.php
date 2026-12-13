@@ -40,7 +40,7 @@
                         @foreach ($p->detail as $d)
                             <span class="block mb-1.5 last:mb-0">
                                 <span class="block">{{ $d->layanan?->nama ?? 'Layanan dihapus' }} × {{ $d->jumlah }}</span>
-                                <span class="block text-xs font-normal text-charcoal/60">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }} = {{ rupiah($d->subtotal) }}</span>
+                                <span class="block text-xs font-normal text-charcoal/60">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }}{{ $d->penyesuaian ? ' ' . $d->penyesuaianTeks() . ' (benefit)' : '' }} = {{ rupiah($d->subtotal) }}</span>
                                 @if ($d->custom_request)<span class="block text-xs font-normal text-charcoal/60 whitespace-pre-line"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</span>@endif
                                 @include('pemesanan._benefit', ['d' => $d, 'tandai' => $p->menungguHarga()])
                             </span>

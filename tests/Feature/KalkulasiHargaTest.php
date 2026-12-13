@@ -52,7 +52,8 @@ class KalkulasiHargaTest extends TestCase
     public function test_semua_benefit_dihapus_tetap_tercatat(): void
     {
         $this->hitung($this->layanan(), ['custom_benefits' => ['']])->assertOk()
-            ->assertJsonPath('items.0.custom_benefits', [])->assertJsonPath('perlu_penawaran', true);
+            ->assertJsonPath('items.0.custom_benefits', [])->assertJsonPath('total', 7500000)
+            ->assertJsonPath('perlu_penawaran', false);   // tidak ada item di luar katalog
     }
 
     public function test_batas_jumlah_dan_panjang_poin(): void

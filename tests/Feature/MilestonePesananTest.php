@@ -113,7 +113,7 @@ class MilestonePesananTest extends TestCase
     /** Hanya bagian kartu Kesiapan Acara dari HTML halaman (dari kartu sampai akhir daftar tahapan), agar asersi tidak membaca kartu lain. */
     private function kartu(string $html): string
     {
-        return \Illuminate\Support\Str::between($html, 'id="kesiapan-acara"', '</ol>');
+        return \Illuminate\Support\Str::betweenFirst($html, 'id="kesiapan-acara"', '</ol>');
     }
 
     /* =====================================================================

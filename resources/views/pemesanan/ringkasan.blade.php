@@ -31,7 +31,7 @@
       <div class="py-3 flex justify-between gap-4">
         <dt class="text-gray-500">Layanan</dt>
         <dd class="text-right font-medium">{{ $d->layanan->nama }}<br>
-          <span class="text-xs font-normal text-gray-500">{{ $d->jumlah }} × Rp {{ number_format($d->harga_satuan, 0, ',', '.') }}</span></dd>
+          <span class="text-xs font-normal text-gray-500">{{ $d->jumlah }} × Rp {{ number_format($d->harga_satuan, 0, ',', '.') }}{{ $d->penyesuaian ? ' ' . $d->penyesuaianTeks() . ' (benefit)' : '' }}</span></dd>
       </div>
       @endforeach
       <div class="py-3 flex justify-between"><dt class="text-gray-500">Tanggal acara</dt><dd class="font-medium">{{ $pemesanan->tanggal_acara->translatedFormat('l, d F Y') }}</dd></div>

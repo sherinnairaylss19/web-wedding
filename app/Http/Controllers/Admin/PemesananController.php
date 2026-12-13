@@ -364,10 +364,16 @@ class PemesananController extends Controller
                 if ($rincian && ((int) $in['harga_satuan'] !== (int) $row->harga_satuan || ! empty($in['tetapkan']))) {
                     $rincian['perlu_penawaran'] = false;
                 }
+                // Item berharga per porsi ikut jumlah baru; potret harganya tetap yang saat memesan.
+                $penyesuaian = \App\Services\KalkulasiHargaService::penyesuaian($rincian['item'] ?? [], (int) $in['jumlah']);
+                $sub = (int) $in['jumlah'] * (int) $in['harga_satuan'] + $penyesuaian;
+                if ($sub < 0) {
+                    throw ValidationException::withMessages(['rincian' => 'Harga satuan terlalu kecil: potongan benefit (' . rupiah(abs($penyesuaian)) . ') melebihi harga baris layanan.']);
+                }
                 $row->update([
                     'rincian_harga' => $rincian,
                     'jumlah' => (int) $in['jumlah'], 'harga_satuan' => (int) $in['harga_satuan'],
-                    'subtotal' => (int) $in['jumlah'] * (int) $in['harga_satuan'],
+                    'penyesuaian' => $penyesuaian, 'subtotal' => $sub,
                 ]);
             }
 

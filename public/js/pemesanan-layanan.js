@@ -11,6 +11,7 @@
     let next = parseInt(rowsEl.dataset.next, 10) || 0;
 
     const rp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+    const selisih = n => (n > 0 ? '+ ' : '− ') + rp(Math.abs(n));
     const baris = () => Array.from(rowsEl.querySelectorAll('[data-row]'));
     const el = (tag, cls, teks) => { const e = document.createElement(tag); if (cls) e.className = cls; if (teks !== undefined) e.textContent = teks; return e; };
     const q = (r, s) => r.querySelector(s);
@@ -170,6 +171,7 @@
             const satuan = item.rincian_harga.satuan;
             pasangan('Harga satuan', rp(item.harga_satuan) + (satuan ? ' ' + satuan : ''));
             pasangan(kategori(r) === 'Wedding' ? 'Jumlah paket' : 'Jumlah porsi/box', item.jumlah.toLocaleString('id-ID'));
+            if (item.penyesuaian) pasangan('Penyesuaian benefit', selisih(item.penyesuaian));
             pasangan('Subtotal', rp(item.subtotal), 'whitespace-nowrap font-semibold text-burgundy');
             box.replaceChildren(dl);
             const sama = rows.filter(x => idLayanan(x) === idLayanan(r)).length;
@@ -185,6 +187,7 @@
             const li = el('li', 'flex justify-between gap-3'), kiri = el('div');
             const satuan = i.rincian_harga.satuan;
             kiri.append(el('p', 'font-medium text-burgundy', i.nama), el('p', 'text-xs text-charcoal/60', i.jumlah.toLocaleString('id-ID') + ' × ' + rp(i.harga_satuan) + (satuan ? ' ' + satuan : '')));
+            if (i.penyesuaian) kiri.appendChild(el('p', 'text-xs text-charcoal/60', 'Benefit: ' + selisih(i.penyesuaian)));
             if (i.rincian_harga.perlu_penawaran) kiri.appendChild(el('p', 'text-[11px] font-semibold text-amber-700', 'Perlu penawaran'));
             li.append(kiri, el('span', 'whitespace-nowrap', rp(i.subtotal)));
             ul.appendChild(li);
@@ -193,7 +196,7 @@
         foot.append(el('span', 'font-medium text-burgundy text-sm', 'Estimasi Total'), el('span', 'font-serif text-xl text-burgundy whitespace-nowrap', rp(data.total)));
         panel.replaceChildren(ul, foot);
         if (data.perlu_penawaran) {
-            panel.appendChild(el('p', 'mt-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2', 'Benefit diubah, jadi perlu penawaran. Angka di atas masih harga katalog; harga akhir dikonfirmasi admin.'));
+            panel.appendChild(el('p', 'mt-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2', 'Ada item di luar katalog, jadi perlu penawaran. Angka di atas belum termasuk item tersebut; harga akhir dikonfirmasi admin.'));
         }
     }
 

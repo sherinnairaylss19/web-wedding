@@ -43,6 +43,7 @@ class Layanan extends Model
     {
         $bersih = [];
         foreach ($poin ?? [] as $p) {
+            if (is_array($p)) $p = $p['nama'] ?? null;   // item berharga disimpan sebagai {nama, harga, satuan}
             if (!is_string($p)) continue;
             $p = trim(preg_replace('/\s+/u', ' ', $p));
             if ($p === '') continue;
@@ -50,6 +51,45 @@ class Layanan extends Model
             if (!isset($bersih[$kunci])) $bersih[$kunci] = $p;
         }
         return $bersih ? array_values($bersih) : null;
+    }
+
+    /**
+     * Bentuk simpan kolom benefit: poin tanpa harga tetap berupa teks (data lama tidak berubah), poin berharga berupa
+     * {nama, harga, satuan}. Aturan bersih sama dengan bersihkanBenefit(): yang pertama menang untuk nama yang sama.
+     */
+    public static function susunBenefit(array $items, string $kategori): ?array
+    {
+        $hasil = [];
+        foreach ($items as $item) {
+            $nama = self::bersihkanBenefit([$item])[0] ?? null;
+            if ($nama === null || isset($hasil[mb_strtolower($nama)])) continue;
+            $harga = is_array($item) ? (int) ($item['harga'] ?? 0) : 0;
+            $hasil[mb_strtolower($nama)] = $harga > 0
+                ? ['nama' => $nama, 'harga' => $harga, 'satuan' => $item['satuan'] ?? self::satuanBenefitBawaan($kategori)]
+                : $nama;
+        }
+
+        return $hasil ? array_values($hasil) : null;
+    }
+
+    public static function satuanBenefitBawaan(string $kategori): string
+    {
+        return $kategori === 'Catering' ? ItemTambahan::SATUAN_PER_PORSI : ItemTambahan::SATUAN_TETAP;
+    }
+
+    /** Benefit bawaan sebagai objek: {nama, harga (null = tidak bernominal), satuan, tipe: 'bawaan'}. */
+    public function getItemBenefitAttribute(): array
+    {
+        return array_map(function ($item) {
+            $harga = is_array($item) ? (int) ($item['harga'] ?? 0) : 0;
+
+            return [
+                'nama' => self::bersihkanBenefit([$item])[0],
+                'harga' => $harga > 0 ? $harga : null,
+                'satuan' => (is_array($item) ? ($item['satuan'] ?? null) : null) ?? self::satuanBenefitBawaan((string) $this->kategori),
+                'tipe' => 'bawaan',
+            ];
+        }, self::susunBenefit($this->benefit ?? [], (string) $this->kategori) ?? []);
     }
 
     /** Daftar benefit yang aman dipakai di view: selalu array berindeks 0.. (kosong bila belum diisi). */

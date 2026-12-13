@@ -29,7 +29,7 @@ class Invoice extends Model
         $p->loadMissing('klien', 'detail.layanan');
         $items = $p->detail->map(fn ($d) => [
             'layanan_id' => (int) $d->layanan_id, 'nama' => $d->layanan?->nama ?? 'Layanan dihapus',
-            'jumlah' => (int) $d->jumlah, 'harga_satuan' => (int) $d->harga_satuan, 'subtotal' => (int) $d->subtotal,
+            'jumlah' => (int) $d->jumlah, 'harga_satuan' => (int) $d->harga_satuan, 'penyesuaian' => (int) $d->penyesuaian, 'subtotal' => (int) $d->subtotal,
         ])->values()->all();
 
         return [

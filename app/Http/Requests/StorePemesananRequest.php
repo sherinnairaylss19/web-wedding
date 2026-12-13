@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\ItemTambahan;
 use App\Models\Layanan;
 use App\Models\Pembayaran;
 use App\Rules\NomorWhatsApp;
@@ -40,10 +41,25 @@ class StorePemesananRequest extends FormRequest
     {
         if (! is_array($items)) return $items;
 
+        // Poin boleh berupa teks, {nama}, atau {addon_id}. Hanya nama yang dipakai: harga dan tipe kiriman browser diabaikan.
+        // addon_id yang tidak dikenal dibiarkan apa adanya agar ditolak validasi.
+        $addon = null;
+        $keNama = function (mixed $p) use (&$addon) {
+            if (! is_array($p)) return $p;
+            if (is_numeric($p['addon_id'] ?? null)) {
+                $addon ??= ItemTambahan::aktif()->pluck('nama', 'id');
+
+                return $addon[(int) $p['addon_id']] ?? $p;
+            }
+
+            return is_string($p['nama'] ?? null) ? $p['nama'] : $p;
+        };
+
         foreach ($items as &$row) {
             if (! is_array($row) || ! is_array($row['custom_benefits'] ?? null)) continue;
-            $teks = array_filter($row['custom_benefits'], 'is_string');
-            $lain = array_filter($row['custom_benefits'], fn ($p) => $p !== null && ! is_string($p));
+            $poin = array_map($keNama, $row['custom_benefits']);
+            $teks = array_filter($poin, 'is_string');
+            $lain = array_filter($poin, fn ($p) => $p !== null && ! is_string($p));
             $row['custom_benefits'] = [...(Layanan::bersihkanBenefit($teks) ?? []), ...array_values($lain)];
         }
 

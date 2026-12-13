@@ -82,7 +82,7 @@ class PemesananController extends Controller
             foreach ($baris as $b) {
                 $p->detail()->create([
                     'layanan_id' => $b['layanan']->id, 'jumlah' => $b['jumlah'],
-                    'harga_satuan' => $b['harga_satuan'], 'subtotal' => $b['subtotal'],
+                    'harga_satuan' => $b['harga_satuan'], 'penyesuaian' => $b['penyesuaian'], 'subtotal' => $b['subtotal'],
                     'custom_request' => $b['custom_request'],
                     'custom_benefits' => $b['custom_benefits'], 'rincian_harga' => $b['rincian_harga'],
                 ]);
@@ -115,6 +115,7 @@ class PemesananController extends Controller
                 'nama' => $b['layanan']->nama,
                 'jumlah' => $b['jumlah'],
                 'harga_satuan' => $b['harga_satuan'],
+                'penyesuaian' => $b['penyesuaian'],
                 'subtotal' => $b['subtotal'],
                 'custom_benefits' => $b['custom_benefits'],
                 'rincian_harga' => $b['rincian_harga'],

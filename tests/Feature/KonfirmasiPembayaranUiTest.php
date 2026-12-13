@@ -254,7 +254,7 @@ class KonfirmasiPembayaranUiTest extends TestCase
         $this->actingAs($pel, 'pelanggan')->from(route('pemesanan.status', $p))->followingRedirects()
             ->post(route('pemesanan.konfirmasi.store', $p), $this->payload(['bukti_transfer' => null, 'kanal' => Pembayaran::KANAL_MANUAL]))
             ->assertOk()
-            ->assertSee('Bukti transfer wajib diunggah untuk transfer manual.')
+            ->assertSee('Bukti pembayaran wajib diunggah untuk Transfer Manual dan QRIS.')
             ->assertSee('Konfirmasi belum terkirim');
     }
 

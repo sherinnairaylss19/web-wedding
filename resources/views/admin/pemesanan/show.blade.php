@@ -55,7 +55,7 @@
 
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Rincian Layanan</h2></div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan</th><th class="text-right">Subtotal</th></tr></thead><tbody>
-            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif @include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
+            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif @include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}@if ($d->penyesuaian)<span class="block text-xs font-normal text-charcoal/60">Benefit: {{ $d->penyesuaianTeks() }}</span>@endif</td></tr>@endforeach
             @if ($p->diskon > 0)<tr><td colspan="3" class="text-right text-charcoal/60">Diskon</td><td class="text-right text-red-700">− {{ rupiah($p->diskon) }}</td></tr>@endif
             <tr><td colspan="3" class="text-right font-semibold text-burgundy">Total</td><td class="text-right font-semibold text-burgundy">{{ rupiah($p->total_biaya) }}</td></tr>
         </tbody></table></div></div>
@@ -327,6 +327,7 @@
                     @if ($d->benefitDiubah())<div class="max-w-[14rem]">@include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])</div>@endif</td>
                 <td><input type="number" min="1" name="item[{{ $d->id }}][jumlah]" value="{{ old('item.' . $d->id . '.jumlah', $d->jumlah) }}" class="inp w-24"></td>
                 <td><input type="number" min="0" name="item[{{ $d->id }}][harga_satuan]" value="{{ old('item.' . $d->id . '.harga_satuan', $d->harga_satuan) }}" class="inp w-36">
+                    @if ($d->penyesuaian)<p class="mt-1 text-[11px] text-charcoal/60">Penyesuaian benefit {{ $d->penyesuaianTeks() }} sudah dihitung otomatis; jangan dimasukkan lagi ke harga satuan.</p>@endif
                     @if ($d->perluPenawaran())<label class="mt-2 flex items-start gap-1.5 text-[11px] text-burgundy"><input type="checkbox" name="item[{{ $d->id }}][tetapkan]" value="1" class="mt-0.5" @checked(old('item.' . $d->id . '.tetapkan'))><span>Harga ini sudah final (centang bila angkanya tidak berubah)</span></label>@endif</td>
                 <td><input type="checkbox" name="item[{{ $d->id }}][hapus]" value="1" aria-label="Hapus {{ $d->layanan?->nama ?? 'layanan' }}" @checked(old('item.' . $d->id . '.hapus'))></td></tr>
             @endforeach

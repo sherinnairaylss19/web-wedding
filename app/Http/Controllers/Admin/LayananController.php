@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ItemTambahan;
 use App\Models\Layanan;
 use App\Models\LayananFoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 
 /** UC-07: tambah, ubah, hapus layanan (termasuk benefit layanan dan fleksibilitas harga). */
@@ -26,6 +28,11 @@ class LayananController extends Controller
             'catatan_harga' => 'nullable|string|max:255',
             'benefit' => 'nullable|array|max:' . Layanan::MAKS_BENEFIT,
             'benefit.*' => 'nullable|string|max:' . Layanan::MAKS_PANJANG_BENEFIT,
+            // Sejajar dengan benefit[] (indeks sama). Tidak dikirim = harga lama dipertahankan menurut nama poin.
+            'benefit_harga' => 'nullable|array|max:' . Layanan::MAKS_BENEFIT,
+            'benefit_harga.*' => 'nullable|integer|min:0|max:100000000000',
+            'benefit_satuan' => 'nullable|array|max:' . Layanan::MAKS_BENEFIT,
+            'benefit_satuan.*' => ['nullable', Rule::in(array_keys(ItemTambahan::SATUAN))],
             'label' => 'nullable|string|max:40',
             'unggulan' => 'nullable|boolean',
             'urutan' => 'nullable|integer|min:0|max:65535',
@@ -41,9 +48,9 @@ class LayananController extends Controller
     }
 
     /** Checkbox yang tidak dicentang tidak terkirim sama sekali, jadi nilainya dibaca dari boolean(); urutan kosong = 0. */
-    private function normalisasi(Request $request, array $d): array
+    private function normalisasi(Request $request, array $d, ?Layanan $lama = null): array
     {
-        unset($d['galeri']);
+        unset($d['galeri'], $d['benefit_harga'], $d['benefit_satuan']);
 
         $d['satuan'] = $d['satuan'] ?? '';
         // Harga normal (coret) kosong = tanpa diskon.
@@ -52,10 +59,38 @@ class LayananController extends Controller
         $d['tipe_harga'] = $d['tipe_harga'] ?? Layanan::HARGA_TETAP;
         $d['catatan_harga'] = isset($d['catatan_harga']) && trim($d['catatan_harga']) !== '' ? trim($d['catatan_harga']) : null;
         // Baris benefit kosong dan duplikat dibuang; tidak ada benefit sama sekali = null.
-        $d['benefit'] = Layanan::bersihkanBenefit($d['benefit'] ?? null);
+        $d['benefit'] = $this->benefitBerharga($request, $d, $lama);
         $d['unggulan'] = $request->boolean('unggulan');
         $d['urutan'] = (int) ($d['urutan'] ?? 0);
         return $d;
+    }
+
+    /** Gabungkan nama poin dengan harganya. Total harga poin harus di bawah harga layanan agar subtotal selalu positif. */
+    private function benefitBerharga(Request $request, array $d, ?Layanan $lama): ?array
+    {
+        $harga = $request->input('benefit_harga');
+        $satuan = $request->input('benefit_satuan');
+        $sebelum = collect($lama?->item_benefit)->keyBy(fn ($i) => mb_strtolower($i['nama']));
+
+        $items = [];
+        foreach ($d['benefit'] ?? [] as $i => $nama) {
+            $nama = Layanan::bersihkanBenefit([$nama])[0] ?? null;
+            if ($nama === null) continue;
+            $ada = $sebelum->get(mb_strtolower($nama));
+            $items[] = [
+                'nama' => $nama,
+                'harga' => is_array($harga) ? ($harga[$i] ?? null) : ($ada['harga'] ?? null),
+                'satuan' => (is_array($satuan) ? ($satuan[$i] ?? null) : null)
+                    ?? (($ada['harga'] ?? null) ? $ada['satuan'] : Layanan::satuanBenefitBawaan($d['kategori'])),
+            ];
+        }
+        $benefit = Layanan::susunBenefit($items, $d['kategori']);
+
+        if (collect($benefit)->sum(fn ($i) => is_array($i) ? $i['harga'] : 0) >= (int) $d['harga']) {
+            throw ValidationException::withMessages(['benefit_harga' => 'Total harga poin benefit harus lebih kecil dari harga layanan.']);
+        }
+
+        return $benefit;
     }
 
     public function index()
@@ -74,7 +109,7 @@ class LayananController extends Controller
 
     public function update(Request $request, Layanan $layanan)
     {
-        $d = $this->normalisasi($request, $request->validate($this->rules(), $this->pesan()));
+        $d = $this->normalisasi($request, $request->validate($this->rules(), $this->pesan()), $layanan);
         if ($request->hasFile('foto')) {
             if ($layanan->foto && !str_starts_with($layanan->foto, 'photo-') && !str_starts_with($layanan->foto, 'http')) Storage::disk('public')->delete($layanan->foto);
             $d['foto'] = $request->file('foto')->store('layanan', 'public');

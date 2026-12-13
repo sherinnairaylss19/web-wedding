@@ -22,7 +22,7 @@ class Pemesanan extends Model
     public function getRouteKeyName(): string { return 'kode'; }
 
     /** Pesan untuk klien selama harga belum final. */
-    public const PESAN_MENUNGGU_HARGA = 'Pesanan ini menunggu penetapan harga dari admin karena ada perubahan benefit. Pembayaran DP dan konfirmasi pesanan dibuka setelah harga final ditetapkan.';
+    public const PESAN_MENUNGGU_HARGA = 'Pesanan ini menunggu penetapan harga dari admin karena ada item tambahan di luar katalog. Pembayaran DP dan konfirmasi pesanan dibuka setelah harga final ditetapkan.';
 
     /** Masih ada baris layanan berpenanda perlu_penawaran (apa pun status pesanannya). */
     public function perluPenawaran(): bool
@@ -203,7 +203,7 @@ class Pemesanan extends Model
 
         if ($this->perluPenawaran()) {
             return ['kode' => self::KUNCI_HARGA, 'label' => 'Menunggu Penetapan Harga', 'warna' => 'amber', 'tenggat' => null,
-                'keterangan' => 'Ada perubahan benefit yang belum diberi harga. Slot tanggal tetap ditahan dan tenggat DP baru berjalan setelah harga ditetapkan.'];
+                'keterangan' => 'Ada item di luar katalog yang belum diberi harga. Slot tanggal tetap ditahan dan tenggat DP baru berjalan setelah harga ditetapkan.'];
         }
 
         if ($this->soft_lock_sampai === null) {
@@ -239,7 +239,8 @@ class Pemesanan extends Model
             if ($d->custom_request) {
                 $baris .= "\n  Request: " . $d->custom_request;
             }
-            $baris .= "\n  Harga: " . rupiah($d->harga_satuan) . ' x ' . $d->jumlah . ' = ' . rupiah($d->subtotal);
+            $selisih = $d->penyesuaianTeks();
+            $baris .= "\n  Harga: " . rupiah($d->harga_satuan) . ' x ' . $d->jumlah . ($selisih ? ' ' . $selisih . ' (benefit)' : '') . ' = ' . rupiah($d->subtotal);
             // Perubahan benefit dari klien, agar owner melihatnya di pesan WhatsApp.
             if ($d->benefitDiubah()) {
                 foreach ($d->benefitDitambah() as $poin) $baris .= "\n  Tambah benefit: " . $poin;

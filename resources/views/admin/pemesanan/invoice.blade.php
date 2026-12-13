@@ -45,7 +45,7 @@
             <div><p class="text-xs uppercase tracking-wider text-charcoal/50 mb-1">Detail Acara</p><p>Kode: <span class="font-mono">{{ $p->kode }}</span></p><p>Tanggal: {{ tgl_long($p->tanggal_acara) }}</p><p>Lokasi: {{ $p->lokasi_acara }}</p></div>
         </div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga</th><th class="text-right">Subtotal</th></tr></thead><tbody>
-            @foreach ($r['items'] as $i)<tr><td>{{ $i['nama'] }}</td><td>{{ $i['jumlah'] }}</td><td>{{ rupiah($i['harga_satuan']) }}</td><td class="text-right">{{ rupiah($i['subtotal']) }}</td></tr>@endforeach</tbody></table></div>
+            @foreach ($r['items'] as $i)<tr><td>{{ $i['nama'] }}@if (! empty($i['penyesuaian']))<span class="block text-xs text-charcoal/60">Penyesuaian benefit: {{ $i['penyesuaian'] > 0 ? '+' : '−' }} {{ rupiah(abs($i['penyesuaian'])) }}</span>@endif</td><td>{{ $i['jumlah'] }}</td><td>{{ rupiah($i['harga_satuan']) }}</td><td class="text-right">{{ rupiah($i['subtotal']) }}</td></tr>@endforeach</tbody></table></div>
         <div class="flex justify-end mt-4"><dl class="w-full sm:w-72 text-sm space-y-2">
             @if ($r['diskon'] > 0)<div class="flex justify-between"><dt class="text-charcoal/60">Subtotal</dt><dd>{{ rupiah($r['subtotal']) }}</dd></div><div class="flex justify-between"><dt class="text-charcoal/60">Diskon</dt><dd>− {{ rupiah($r['diskon']) }}</dd></div>@endif
             <div class="flex justify-between"><dt class="text-charcoal/60">Total</dt><dd>{{ rupiah($totalInv) }}</dd></div>

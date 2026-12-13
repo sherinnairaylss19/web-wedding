@@ -27,7 +27,7 @@
                 @foreach ($p->detail as $d)
                     <li>
                         {{ $d->layanan?->nama ?? 'Layanan dihapus' }} x{{ $d->jumlah }}
-                        <br><span style="color:#777777;">{{ rupiah($d->harga_satuan) }} x {{ $d->jumlah }} = {{ rupiah($d->subtotal) }}</span>
+                        <br><span style="color:#777777;">{{ rupiah($d->harga_satuan) }} x {{ $d->jumlah }}{{ $d->penyesuaian ? ' ' . $d->penyesuaianTeks() . ' (benefit)' : '' }} = {{ rupiah($d->subtotal) }}</span>
                         @if ($d->benefitDiubah())
                             @foreach ($d->benefitDitambah() as $poin)<br><span style="color:#800020;">Tambah benefit: {{ $poin }}</span>@endforeach
                             @foreach ($d->benefitDihapus() as $poin)<br><span style="color:#800020;">Tanpa benefit: {{ $poin }}</span>@endforeach

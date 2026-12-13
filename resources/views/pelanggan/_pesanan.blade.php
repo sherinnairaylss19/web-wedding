@@ -50,6 +50,7 @@
                                     <p class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</p>
                                 @endif
                                 <p class="text-xs text-charcoal/60 mt-0.5">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }}</p>
+                                @if ($d->penyesuaian)<span class="block text-xs font-normal text-charcoal/60">Benefit: {{ $d->penyesuaianTeks() }}</span>@endif
                                 @include('pemesanan._benefit', ['d' => $d, 'tandai' => $p->menungguHarga()])
                             </div>
                             <span class="whitespace-nowrap">{{ rupiah($d->subtotal) }}</span>

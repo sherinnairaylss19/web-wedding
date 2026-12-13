@@ -149,6 +149,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::resource('pengeluaran', Admin\PengeluaranController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::patch('galeri/{galeri}/aktif', [Admin\GaleriController::class, 'aktif'])->name('galeri.aktif');
         Route::resource('galeri', Admin\GaleriController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('item-tambahan', Admin\ItemTambahanController::class)->only(['index', 'store', 'update', 'destroy'])
+            ->parameters(['item-tambahan' => 'itemTambahan']);
         Route::patch('layanan/{layanan}/aktif', [Admin\LayananController::class, 'aktif'])->name('layanan.aktif');
         Route::delete('layanan/foto/{foto}', [Admin\LayananController::class, 'hapusFoto'])->name('layanan.foto.destroy');
         Route::resource('layanan', Admin\LayananController::class)->only(['index', 'store', 'update', 'destroy']);
