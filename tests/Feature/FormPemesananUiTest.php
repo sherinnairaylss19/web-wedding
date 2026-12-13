@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 /**
- * UI form pemesanan: custom request per layanan, pemilih peta (dengan fallback koordinat manual), aturan pemesanan,
- * dan konsistensi tampilan custom request + tautan peta di ringkasan, Cek Pesanan, Akun Saya, dan detail admin.
- * Perilaku JavaScript (Leaflet, pencarian) diuji manual di browser; test ini memastikan markup dan datanya benar.
+- UI form pemesanan: custom request per layanan, pemilih peta (dengan fallback koordinat manual), aturan pemesanan,
+- dan konsistensi tampilan custom request + tautan peta di ringkasan, Cek Pesanan, Akun Saya, dan detail admin.
+- Perilaku JavaScript (Leaflet, pencarian) diuji manual di browser; test ini memastikan markup dan datanya benar.
  */
 class FormPemesananUiTest extends TestCase
 {
@@ -100,7 +100,7 @@ class FormPemesananUiTest extends TestCase
             ->assertSee('Aturan Pemesanan')
             ->assertSeeInOrder(['Aturan Pemesanan', 'Data Pemesan'])               // banner aturan tampil di atas form, bukan hanya di sidebar
             ->assertSee(tgl_long($awal))->assertSee(tgl_long($akhir))
-            ->assertSee('H-30')->assertSee('H-90')->assertSee('WIB')
+            ->assertSee('H-5')->assertSee('H-90')->assertSee('WIB')
             ->assertSee('3 pemesanan')->assertSee('2 layanan berbeda')->assertSee('1 pemesanan aktif')
             ->assertSee('Tanggal yang sudah penuh')->assertSee(tgl($this->hari(45)));
     }

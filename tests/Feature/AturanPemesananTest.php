@@ -9,11 +9,11 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * Aturan inti pemesanan: jendela tanggal H-30..H-90 (WIB), kuota 3 per tanggal, maksimal 2 layanan,
- * custom request per layanan, 1 akun = 1 pemesanan aktif, validasi nomor WhatsApp, relasi user pada testimoni.
+- Aturan inti pemesanan: jendela tanggal H-5..H-90 (WIB), kuota 3 per tanggal, maksimal 2 layanan,
+- custom request per layanan, 1 akun = 1 pemesanan aktif, validasi nomor WhatsApp, relasi user pada testimoni.
  *
- * Pemesanan wajib login pelanggan. Tiap kiriman memakai akun baru kecuali test sengaja memakai akun yang sama,
- * supaya batas 1 akun = 1 pemesanan aktif tidak mengganggu test yang menguji aturan lain.
+- Pemesanan wajib login pelanggan. Tiap kiriman memakai akun baru kecuali test sengaja memakai akun yang sama,
+- supaya batas 1 akun = 1 pemesanan aktif tidak mengganggu test yang menguji aturan lain.
  */
 class AturanPemesananTest extends TestCase
 {
@@ -75,24 +75,24 @@ class AturanPemesananTest extends TestCase
         return $this->actingAs($pel ?? $this->pelanggan(), 'pelanggan')->post('/pemesanan', $data);
     }
 
-    /* ---------- Jendela tanggal H-30..H-90 ---------- */
+    /* ---------- Jendela tanggal H-5..H-90 ---------- */
 
-    public function test_tanggal_di_luar_h30_sampai_h90_ditolak(): void
+    public function test_tanggal_di_luar_h5_sampai_h90_ditolak(): void
     {
         $items = [$this->baris($this->layanan())];
 
-        foreach ([-5, 0, 29, 91] as $n) {
+        foreach ([-5, 0, 4, 91] as $n) {
             $this->kirim($this->data($items, ['tanggal_acara' => $this->hari($n)]))
                 ->assertSessionHasErrors('tanggal_acara');
         }
         $this->assertDatabaseCount('pemesanan', 0);
     }
 
-    public function test_batas_h30_dan_h90_masih_diterima(): void
+    public function test_batas_h5_dan_h90_masih_diterima(): void
     {
         $items = [$this->baris($this->layanan())];
 
-        foreach ([30, 90] as $n) {
+        foreach ([5, 90] as $n) {
             $this->kirim($this->data($items, ['tanggal_acara' => $this->hari($n)]))
                 ->assertSessionHasNoErrors();
         }
@@ -105,10 +105,10 @@ class AturanPemesananTest extends TestCase
         [$awal, $akhir] = $aturan->jendela();
 
         $this->assertSame('Asia/Jakarta', $awal->getTimezone()->getName());
-        $this->assertSame($this->hari(30), $awal->toDateString());
+        $this->assertSame($this->hari(5), $awal->toDateString());
         $this->assertSame($this->hari(90), $akhir->toDateString());
-        $this->assertNull($aturan->pesanJikaDiLuarJendela($this->hari(30)));
-        $this->assertNotNull($aturan->pesanJikaDiLuarJendela($this->hari(29)));
+        $this->assertNull($aturan->pesanJikaDiLuarJendela($this->hari(5)));
+        $this->assertNotNull($aturan->pesanJikaDiLuarJendela($this->hari(4)));
         $this->assertNotNull($aturan->pesanJikaDiLuarJendela($this->hari(91)));
     }
 
