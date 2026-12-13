@@ -82,15 +82,12 @@ class HargaOtomatisBenefitTest extends TestCase
         $this->hitung([['addon_id' => $this->puding->id]])->assertJsonValidationErrors('items.0.custom_benefits');
     }
 
-    public function test_baris_ganda_digabung_dan_daftar_berbeda_ditolak(): void
+    public function test_baris_ganda_ditolak(): void
     {
-        $baris = fn (?array $b) => ['layanan_id' => $this->l->id, 'jumlah' => 50] + ($b === null ? [] : ['custom_benefits' => $b]);
+        $baris = ['layanan_id' => $this->l->id, 'jumlah' => 50, 'custom_benefits' => ['Nasi']];
 
-        $this->postJson('/pemesanan/kalkulasi', ['items' => [$baris(['Nasi']), $baris(['nasi'])]])->assertOk()
-            ->assertJsonPath('total', 6800000);                   // potongan tetap hanya sekali
-        foreach ([[['Nasi'], ['Nasi', 'Puding']], [['Nasi'], null]] as [$a, $b]) {
-            $this->postJson('/pemesanan/kalkulasi', ['items' => [$baris($a), $baris($b)]])->assertJsonValidationErrors('items');
-        }
+        $this->postJson('/pemesanan/kalkulasi', ['items' => [$baris, $baris]])
+            ->assertJsonValidationErrors(['items.0.layanan_id', 'items.1.layanan_id']);
     }
 
     public function test_tersimpan_final_dan_ikut_jumlah_saat_admin_mengubah_rincian(): void

@@ -117,7 +117,7 @@ class PemesananTest extends TestCase
         $this->assertSame(35000000, (int) Pemesanan::latest('id')->first()->total_biaya);
     }
 
-    public function test_baris_layanan_yang_sama_digabung_dan_beberapa_layanan_dijumlahkan(): void
+    public function test_baris_layanan_yang_sama_ditolak_dan_beberapa_layanan_dijumlahkan(): void
     {
         $nasi = $this->layanan(['nama' => 'Nasi Box', 'kategori' => 'Catering', 'harga' => 30000]);
         $wedding = $this->layanan();
@@ -125,11 +125,16 @@ class PemesananTest extends TestCase
         $this->kirim($this->data($nasi, 1, ['items' => [
             ['layanan_id' => $nasi->id, 'jumlah' => 50],
             ['layanan_id' => $nasi->id, 'jumlah' => 50],
+        ]]))->assertSessionHasErrors(['items.0.layanan_id', 'items.1.layanan_id']);
+        $this->assertDatabaseCount('pemesanan', 0);
+
+        $this->kirim($this->data($nasi, 1, ['items' => [
+            ['layanan_id' => $nasi->id, 'jumlah' => 100],
             ['layanan_id' => $wedding->id, 'jumlah' => 1],
         ]]));
 
         $p = Pemesanan::with('detail')->firstOrFail();
-        $this->assertCount(2, $p->detail);                              // nasi box digabung jadi satu baris
+        $this->assertCount(2, $p->detail);
         $this->assertSame(100, (int) $p->detail->firstWhere('layanan_id', $nasi->id)->jumlah);
         $this->assertSame(3000000 + 35000000, (int) $p->total_biaya);
     }

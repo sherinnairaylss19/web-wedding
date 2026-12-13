@@ -411,20 +411,16 @@ class FormPemesananUiTest extends TestCase
         $this->assertSame('Tanpa pedas dan tanpa kacang', $p->detail->firstWhere('layanan_id', $catering->id)->custom_request);
     }
 
-    public function test_custom_request_baris_layanan_sama_digabung_tanpa_duplikat(): void
+    public function test_baris_layanan_sama_ditolak(): void
     {
         $c = $this->layanan('Nasi Box', 'Catering', 30_000);
 
         $this->kirim($this->pelanggan(), $this->data($c, ['items' => [
             ['layanan_id' => $c->id, 'jumlah' => 50, 'custom_request' => 'Tanpa pedas'],
-            ['layanan_id' => $c->id, 'jumlah' => 50, 'custom_request' => 'Tanpa pedas'],
             ['layanan_id' => $c->id, 'jumlah' => 20, 'custom_request' => 'Tanpa kacang'],
-        ]]))->assertSessionHasNoErrors();
+        ]]))->assertSessionHasErrors(['items.0.layanan_id', 'items.1.layanan_id']);
 
-        $d = DetailPemesanan::firstOrFail();
-        $this->assertDatabaseCount('detail_pemesanan', 1);
-        $this->assertSame(120, (int) $d->jumlah);
-        $this->assertSame("Tanpa pedas\nTanpa kacang", $d->custom_request);
+        $this->assertDatabaseCount('pemesanan', 0);
     }
 
     public function test_custom_request_kosong_disimpan_sebagai_null(): void

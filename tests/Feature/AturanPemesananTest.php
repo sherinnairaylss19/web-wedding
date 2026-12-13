@@ -194,29 +194,28 @@ class AturanPemesananTest extends TestCase
         $this->assertDatabaseCount('pemesanan', 0);
 
         $this->kirim($this->data([$this->baris($a), $this->baris($b, 50)]))->assertSessionHasNoErrors();
-        // Baris yang layanannya sama digabung dan dihitung satu layanan.
-        $this->kirim($this->data([$this->baris($b, 10), $this->baris($b, 20)]))->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('pemesanan', 2);
+        // Layanan yang sama tidak boleh dipilih di dua baris.
+        $this->kirim($this->data([$this->baris($b, 10), $this->baris($b, 20)]))->assertSessionHasErrors('items.0.layanan_id');
+        $this->assertDatabaseCount('pemesanan', 1);
     }
 
     /* ---------- Custom request per layanan, tanpa catatan umum ---------- */
 
-    public function test_custom_request_tersimpan_per_layanan_dan_digabung_untuk_layanan_sama(): void
+    public function test_custom_request_tersimpan_per_layanan(): void
     {
         $a = $this->layanan('Paket A');
         $b = $this->layanan('Paket B', 'Catering', 50_000);
 
         $this->kirim($this->data([
             $this->baris($a, 1, 'Warna dekor emas'),
-            $this->baris($b, 50, 'Tanpa pedas'),
-            $this->baris($b, 50, 'Tanpa kacang'),
+            $this->baris($b, 100, 'Tanpa pedas'),
         ]))->assertSessionHasNoErrors();
 
         $p = Pemesanan::with('detail')->firstOrFail();
         $da = $p->detail->firstWhere('layanan_id', $a->id);
         $db = $p->detail->firstWhere('layanan_id', $b->id);
         $this->assertSame('Warna dekor emas', $da->custom_request);
-        $this->assertSame("Tanpa pedas\nTanpa kacang", $db->custom_request);
+        $this->assertSame('Tanpa pedas', $db->custom_request);
         $this->assertSame(100, (int) $db->jumlah);
 
         // Pesan WhatsApp memuat custom request di bawah layanannya masing-masing.
