@@ -85,6 +85,11 @@ class PemesananController extends Controller
         $batal = $d['status_pemesanan'] === 'Dibatalkan';
         $terbayar = $pemesanan->terbayar();
 
+        if (in_array($d['status_pemesanan'], ['Dikonfirmasi', 'Selesai'], true)
+            && $d['status_pemesanan'] !== $pemesanan->status_pemesanan && $pemesanan->perluPenawaran()) {
+            return back()->withErrors(['status_pemesanan' => 'Pesanan masih menunggu penetapan harga. Tetapkan harga lewat "Ubah Rincian" sebelum mengonfirmasi atau menyelesaikan pesanan.']);
+        }
+
         // Pesanan batal yang sudah menerima pembayaran: admin wajib memilih apakah dana hangus (tetap pemasukan) atau dikeluarkan.
         if ($batal && $terbayar > 0 && empty($d['dana_batal'])) {
             return back()->withErrors(['dana_batal' => 'Pilih perlakuan dana ' . rupiah($terbayar) . ' untuk pesanan yang dibatalkan: DP hangus atau dikembalikan/dikeluarkan dari pemasukan.']);
@@ -116,6 +121,10 @@ class PemesananController extends Controller
         if ($pemesanan->status_pemesanan === 'Dibatalkan') {
             return back()->withErrors(['pembayaran' => 'Pesanan ini sudah dibatalkan sehingga tidak dapat menerima pembayaran baru.']);
         }
+        $menungguHarga = 'Pesanan masih menunggu penetapan harga. Tetapkan harga lewat "Ubah Rincian" sebelum mencatat pembayaran.';
+        if ($pemesanan->menungguHarga()) {
+            return back()->withErrors(['pembayaran' => $menungguHarga]);
+        }
         $d = $request->validate([
             'jenis_pembayaran' => ['required', Rule::in(['DP', 'Pelunasan'])],
             'metode_bayar' => ['required', Rule::in(['Tunai', 'Transfer'])],
@@ -141,12 +150,15 @@ class PemesananController extends Controller
         $path = null;
 
         try {
-            $p = DB::transaction(function () use ($request, $pemesanan, $d, $bukti, &$path) {
+            $p = DB::transaction(function () use ($request, $pemesanan, $d, $bukti, &$path, $menungguHarga) {
                 // Kunci baris pesanan lalu cek ulang. Pemeriksaan di atas berjalan sebelum kunci, jadi dua pembayaran bersamaan
                 // (catatan admin dan penerimaan konfirmasi pelanggan, misalnya) bisa sama-sama lolos dan melebihi tagihan.
                 $p = Pemesanan::whereKey($pemesanan->id)->lockForUpdate()->firstOrFail();
                 if ($p->status_pemesanan === 'Dibatalkan') {
                     throw ValidationException::withMessages(['pembayaran' => 'Pesanan ini sudah dibatalkan sehingga tidak dapat menerima pembayaran baru.']);
+                }
+                if ($p->menungguHarga()) {
+                    throw ValidationException::withMessages(['pembayaran' => $menungguHarga]);
                 }
                 $sisa = $p->sisa();
                 if ($sisa <= 0) {
@@ -308,7 +320,7 @@ class PemesananController extends Controller
      * Total baru = jumlah subtotal - diskon. Total tidak boleh lebih kecil dari yang sudah dibayar;
      * status pembayaran dihitung ulang dan perubahan dicatat di riwayat_rincian.
      */
-    public function ubahRincian(Request $request, Pemesanan $pemesanan)
+    public function ubahRincian(Request $request, Pemesanan $pemesanan, NotifikasiService $notifikasi, AturanPemesananService $aturan)
     {
         if (in_array($pemesanan->status_pemesanan, ['Selesai', 'Dibatalkan'], true)) {
             return back()->withErrors(['rincian' => 'Rincian pesanan berstatus ' . $pemesanan->status_pemesanan . ' tidak dapat diubah. Ubah status pemesanan lebih dulu bila perlu koreksi.']);
@@ -320,6 +332,7 @@ class PemesananController extends Controller
             'item.*.jumlah' => 'required|integer|min:1|max:100000',
             'item.*.harga_satuan' => "required|integer|min:0|max:$maks",
             'item.*.hapus' => 'nullable|boolean',
+            'item.*.tetapkan' => 'nullable|boolean',
             'baru.layanan_id' => ['nullable', Rule::exists('layanan', 'id')->where('aktif', true)],
             'baru.jumlah' => 'nullable|integer|min:1|max:100000',
             'baru.harga_satuan' => "nullable|integer|min:0|max:$maks",
@@ -330,9 +343,10 @@ class PemesananController extends Controller
             'baru.layanan_id.exists' => 'Layanan yang dipilih untuk ditambahkan tidak tersedia.',
         ]);
 
-        DB::transaction(function () use ($request, $pemesanan, $d) {
+        [$hasil, $hargaDitetapkan] = DB::transaction(function () use ($request, $pemesanan, $d, $aturan) {
             // Kunci baris pemesanan agar perubahan rincian dan pencatatan pembayaran tidak saling menimpa.
             $p = Pemesanan::whereKey($pemesanan->id)->lockForUpdate()->firstOrFail();
+            $menungguSebelumnya = $p->perluPenawaran();
             $detail = $p->detail()->get()->keyBy('id');
             $totalLama = (int) $p->total_biaya;
 
@@ -345,7 +359,13 @@ class PemesananController extends Controller
                 $in = $d['item'][$id] ?? null;
                 if (! $in) continue;
                 if (! empty($in['hapus'])) { $row->delete(); continue; }
+                // Harga satuan diubah admin, atau dicentang "harga final" (nilainya boleh tetap) = penawaran sudah ditetapkan.
+                $rincian = $row->rincian_harga;
+                if ($rincian && ((int) $in['harga_satuan'] !== (int) $row->harga_satuan || ! empty($in['tetapkan']))) {
+                    $rincian['perlu_penawaran'] = false;
+                }
                 $row->update([
+                    'rincian_harga' => $rincian,
                     'jumlah' => (int) $in['jumlah'], 'harga_satuan' => (int) $in['harga_satuan'],
                     'subtotal' => (int) $in['jumlah'] * (int) $in['harga_satuan'],
                 ]);
@@ -356,7 +376,8 @@ class PemesananController extends Controller
                 $layanan = Layanan::findOrFail($baru['layanan_id']);
                 $jumlah = (int) ($baru['jumlah'] ?? 1);
                 $harga = isset($baru['harga_satuan']) && $baru['harga_satuan'] !== '' ? (int) $baru['harga_satuan'] : (int) $layanan->harga;
-                $p->detail()->create(['layanan_id' => $layanan->id, 'jumlah' => $jumlah, 'harga_satuan' => $harga, 'subtotal' => $jumlah * $harga]);
+                $p->detail()->create(['layanan_id' => $layanan->id, 'jumlah' => $jumlah, 'harga_satuan' => $harga, 'subtotal' => $jumlah * $harga,
+                    'rincian_harga' => app(\App\Services\KalkulasiHargaService::class)->rincianKatalog($layanan)]);
             }
 
             if (! $p->detail()->exists()) {
@@ -376,14 +397,26 @@ class PemesananController extends Controller
             }
 
             $p->update(['diskon' => $diskon, 'total_biaya' => $total]);
+            $ditetapkan = $menungguSebelumnya && ! $p->perluPenawaran();
+            // Harga baru final: tenggat DP dimulai sekarang (hanya pesanan yang belum dibayar dan tanpa bukti aktif).
+            if ($ditetapkan && ! $p->terkunciKeras()) {
+                $p->update(['soft_lock_sampai' => $aturan->softLockSampai()]);
+            }
             $p->refreshPembayaran();
             $p->riwayatRincian()->create([
                 'admin_id' => $request->user()->id, 'total_lama' => $totalLama, 'total_baru' => $total,
                 'diskon' => $diskon, 'alasan' => $d['alasan_rincian'],
             ]);
+
+            return [$p, $ditetapkan];
         });
 
-        return back()->with('ok', 'Rincian pesanan diperbarui dan riwayat tersimpan.');
+        if ($hargaDitetapkan) {
+            $notifikasi->hargaDitetapkan($hasil);
+        }
+
+        return back()->with('ok', 'Rincian pesanan diperbarui dan riwayat tersimpan.'
+            . ($hargaDitetapkan ? ' Harga sudah final; klien kini bisa membayar.' : ''));
     }
 
     /**
@@ -455,6 +488,10 @@ class PemesananController extends Controller
         $pemesanan->load('klien', 'detail.layanan', 'pembayaran');
 
         $semua = $pemesanan->invoices()->get();
+        if ($semua->isEmpty() && $pemesanan->menungguHarga()) {
+            return redirect()->route('admin.pemesanan.show', $pemesanan)
+                ->withErrors(['invoice' => 'Invoice belum bisa diterbitkan karena pesanan masih menunggu penetapan harga.']);
+        }
         if ($semua->isEmpty()) {
             try {
                 Invoice::create([
@@ -489,6 +526,9 @@ class PemesananController extends Controller
             $p = Pemesanan::whereKey($pemesanan->id)->lockForUpdate()->firstOrFail()->load('klien', 'detail.layanan');
             $terbaru = Invoice::where('pemesanan_id', $p->id)->orderByDesc('revisi')->first();
             abort_unless($terbaru, 404);
+            if ($p->menungguHarga()) {
+                throw ValidationException::withMessages(['invoice' => 'Revisi invoice belum bisa diterbitkan karena pesanan masih menunggu penetapan harga.']);
+            }
 
             $skrg = Invoice::potretTagihan($p);
             if (! $terbaru->berbedaDari($skrg)) {

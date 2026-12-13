@@ -78,6 +78,9 @@ class KonfirmasiPembayaranService
         if ($p->status_pemesanan === 'Dibatalkan') {
             throw $this->galat('konfirmasi', 'Pesanan ini sudah dibatalkan sehingga tidak dapat menerima pembayaran. Hubungi kami lewat WhatsApp bila ada pertanyaan.');
         }
+        if ($p->menungguHarga()) {
+            throw $this->galat('konfirmasi', Pemesanan::PESAN_MENUNGGU_HARGA);
+        }
 
         $sisa = $p->sisa();
         if ($sisa <= 0) {
@@ -119,6 +122,9 @@ class KonfirmasiPembayaranService
             $p = Pemesanan::whereKey($k->pemesanan_id)->lockForUpdate()->firstOrFail();
             if ($p->status_pemesanan === 'Dibatalkan') {
                 throw $this->galat('konfirmasi', 'Pesanan sudah dibatalkan sehingga tidak dapat menerima pembayaran baru. Tolak konfirmasi ini.');
+            }
+            if ($p->menungguHarga()) {
+                throw $this->galat('konfirmasi', 'Pesanan masih menunggu penetapan harga. Tetapkan harga lewat "Ubah Rincian" sebelum menerima pembayaran.');
             }
 
             // Sisa tagihan bisa sudah berubah sejak pelanggan mengirim (mis. admin mencatat tunai, atau rincian diubah).

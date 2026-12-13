@@ -12,6 +12,10 @@
         </div>
     </div>
 
+    @if ($p->menungguHarga())
+        <p role="status" class="mt-4 rounded-xl border border-gold bg-ivory px-4 py-3 text-xs leading-relaxed text-burgundy">{{ \App\Models\Pemesanan::PESAN_MENUNGGU_HARGA }}</p>
+    @endif
+
     <dl class="mt-4 text-sm divide-y divide-gray-100">
         <div class="py-2.5 flex justify-between gap-6">
             <dt class="text-charcoal/60">Jadwal Acara</dt>
@@ -45,6 +49,8 @@
                                 @if ($d->custom_request)
                                     <p class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</p>
                                 @endif
+                                <p class="text-xs text-charcoal/60 mt-0.5">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }}</p>
+                                @include('pemesanan._benefit', ['d' => $d, 'tandai' => $p->menungguHarga()])
                             </div>
                             <span class="whitespace-nowrap">{{ rupiah($d->subtotal) }}</span>
                         </li>
@@ -57,7 +63,7 @@
             <div class="py-2.5 flex justify-between gap-6"><dt class="text-charcoal/60">Catatan</dt><dd class="text-right whitespace-pre-line">{{ $p->catatan }}</dd></div>
         @endif
         <div class="py-3 flex justify-between items-baseline">
-            <dt class="font-medium text-burgundy">Estimasi Total</dt>
+            <dt class="font-medium text-burgundy">{{ $p->menungguHarga() ? 'Estimasi Total (belum final)' : 'Estimasi Total' }}</dt>
             <dd class="font-serif text-xl text-burgundy">{{ rupiah($p->total_biaya) }}</dd>
         </div>
     </dl>

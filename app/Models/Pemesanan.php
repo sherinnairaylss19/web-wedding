@@ -21,6 +21,20 @@ class Pemesanan extends Model
 
     public function getRouteKeyName(): string { return 'kode'; }
 
+    /** Pesan untuk klien selama harga belum final. */
+    public const PESAN_MENUNGGU_HARGA = 'Pesanan ini menunggu penetapan harga dari admin karena ada perubahan benefit. Pembayaran DP dan konfirmasi pesanan dibuka setelah harga final ditetapkan.';
+
+    /** Masih ada baris layanan berpenanda perlu_penawaran (apa pun status pesanannya). */
+    public function perluPenawaran(): bool
+    {
+        return $this->relationLoaded('detail')
+            ? $this->detail->contains(fn (DetailPemesanan $d) => $d->perluPenawaran())
+            : $this->detail()->menungguPenawaran()->exists();
+    }
+
+    /** Pesanan yang masih berjalan dan harganya belum final: DP dan konfirmasi ditahan. */
+    public function menungguHarga(): bool { return $this->masihBerjalan() && $this->perluPenawaran(); }
+
     /** Tautan peta untuk titik lokasi acara, atau null bila klien tidak menandai titik. */
     public function petaUrl(): ?string { return peta_url($this->lokasi_lat, $this->lokasi_lng); }
 
@@ -95,7 +109,9 @@ class Pemesanan extends Model
      */
     public function scopeKedaluwarsaSoftLock($q)
     {
-        return $q->where('status_pemesanan', 'Menunggu Konfirmasi')
+        // Pesanan yang menunggu harga tidak pernah dilepas: klien belum bisa membayar.
+        return $q->whereDoesntHave('detail', fn ($d) => $d->menungguPenawaran())
+            ->where('status_pemesanan', 'Menunggu Konfirmasi')
             ->where('status_pembayaran', 'Belum Bayar')
             ->whereNotNull('soft_lock_sampai')
             ->where('soft_lock_sampai', '<=', now())
@@ -109,7 +125,8 @@ class Pemesanan extends Model
      */
     public function scopeSedangSoftLock($q)
     {
-        return $q->where('status_pemesanan', 'Menunggu Konfirmasi')
+        return $q->whereDoesntHave('detail', fn ($d) => $d->menungguPenawaran())
+            ->where('status_pemesanan', 'Menunggu Konfirmasi')
             ->where('status_pembayaran', 'Belum Bayar')
             ->whereNotNull('soft_lock_sampai')
             ->where('soft_lock_sampai', '>', now())
@@ -153,6 +170,7 @@ class Pemesanan extends Model
     public const KUNCI_BERAKHIR = 'berakhir';
     public const KUNCI_TANPA = 'tanpa-tenggat';
     public const KUNCI_DILEPAS = 'dilepas';
+    public const KUNCI_HARGA = 'menunggu-harga';
 
     /**
      * Status kunci jadwal (slot tanggal) pesanan ini untuk panel admin.
@@ -183,6 +201,11 @@ class Pemesanan extends Model
                 'keterangan' => $sebab . ' Slot tanggal tidak dilepas otomatis.'];
         }
 
+        if ($this->perluPenawaran()) {
+            return ['kode' => self::KUNCI_HARGA, 'label' => 'Menunggu Penetapan Harga', 'warna' => 'amber', 'tenggat' => null,
+                'keterangan' => 'Ada perubahan benefit yang belum diberi harga. Slot tanggal tetap ditahan dan tenggat DP baru berjalan setelah harga ditetapkan.'];
+        }
+
         if ($this->soft_lock_sampai === null) {
             return ['kode' => self::KUNCI_TANPA, 'label' => 'Tanpa Soft-Lock', 'warna' => 'gray', 'tenggat' => null,
                 'keterangan' => 'Pesanan tanpa tenggat soft-lock (data lama atau soft-lock nonaktif), sehingga tidak dilepas otomatis.'];
@@ -200,7 +223,7 @@ class Pemesanan extends Model
     /** Masih dalam masa soft-lock: menunggu pembayaran DP, belum ada bukti, dan tenggat belum lewat. */
     public function dalamSoftLock(): bool
     {
-        return $this->soft_lock_sampai !== null && $this->soft_lock_sampai->isFuture() && ! $this->terkunciKeras();
+        return $this->soft_lock_sampai !== null && $this->soft_lock_sampai->isFuture() && ! $this->terkunciKeras() && ! $this->perluPenawaran();
     }
 
     /**
@@ -213,7 +236,18 @@ class Pemesanan extends Model
         $this->loadMissing('detail.layanan');
         return $this->detail->map(function ($d) {
             $baris = '- ' . ($d->layanan?->nama ?? 'Layanan dihapus') . ' x' . $d->jumlah;
-            return $d->custom_request ? $baris . "\n  Request: " . $d->custom_request : $baris;
+            if ($d->custom_request) {
+                $baris .= "\n  Request: " . $d->custom_request;
+            }
+            $baris .= "\n  Harga: " . rupiah($d->harga_satuan) . ' x ' . $d->jumlah . ' = ' . rupiah($d->subtotal);
+            // Perubahan benefit dari klien, agar owner melihatnya di pesan WhatsApp.
+            if ($d->benefitDiubah()) {
+                foreach ($d->benefitDitambah() as $poin) $baris .= "\n  Tambah benefit: " . $poin;
+                foreach ($d->benefitDihapus() as $poin) $baris .= "\n  Tanpa benefit: " . $poin;
+                $baris .= "\n  Benefit final: " . (implode('; ', $d->benefitFinal()) ?: '(dikosongkan)');
+            }
+            if ($d->perluPenawaran()) $baris .= "\n  (Harga menunggu penyesuaian admin)";
+            return $baris;
         })->implode("\n");
     }
 
@@ -281,7 +315,9 @@ class Pemesanan extends Model
     {
         $b = $this->terbayar();
         $this->status_pembayaran = ($this->total_biaya > 0 && $b >= $this->total_biaya) ? 'Lunas' : ($b > 0 ? 'DP' : 'Belum Bayar');
-        if ($this->status_pemesanan === 'Menunggu Konfirmasi' && $b > 0 && $b >= $this->dpTarget()) {
+        // Harga belum final = DP belum bisa dinilai cukup. Dibaca dari database, bukan relasi yang mungkin usang.
+        if ($this->status_pemesanan === 'Menunggu Konfirmasi' && $b > 0 && $b >= $this->dpTarget()
+            && ! $this->detail()->menungguPenawaran()->exists()) {
             $this->status_pemesanan = 'Dikonfirmasi';
         }
         $this->save();
@@ -349,6 +385,7 @@ class Pemesanan extends Model
             . ($this->lokasi_detail ? "*Patokan*: {$this->lokasi_detail}\n" : '')
             . ($this->petaUrl() ? "*Titik Peta*: {$this->petaUrl()}\n" : '')
             . '*Estimasi Biaya*: ' . rupiah($this->total_biaya)
+            . ($this->menungguHarga() ? ' (belum final, menunggu penetapan harga admin)' : '')
             // Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan (di daftar layanan).
             . ($this->catatan ? "\n*Catatan*: {$this->catatan}" : '')
             . "\n\nMohon informasinya. Terima kasih 🙏";

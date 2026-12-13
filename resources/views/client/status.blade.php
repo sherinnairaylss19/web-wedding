@@ -15,7 +15,8 @@
     $menunggu = $riwayatK->firstWhere('status', \App\Models\KonfirmasiPembayaran::MENUNGGU);
     $kTerakhir = $riwayatK->first();
     // Form hanya dibuka bila pesanan masih bisa menerima pembayaran dan tidak ada konfirmasi yang sedang menunggu (aturan yang sama dengan service).
-    $bisaKirim = $p->status_pemesanan !== 'Dibatalkan' && $sisa > 0 && ! $menunggu;
+    $menungguHarga = $p->menungguHarga();
+    $bisaKirim = $p->status_pemesanan !== 'Dibatalkan' && $sisa > 0 && ! $menunggu && ! $menungguHarga;
     $kurangDp = max(0, $p->dpTarget() - $bayar);
     $nominalDp = $kurangDp > 0 ? min($kurangDp, $sisa) : $sisa;
     $jenisAwal = old('jenis_pembayaran', $kurangDp > 0 ? 'DP' : 'Pelunasan');
@@ -45,6 +46,12 @@
             <div class="mt-4 flex flex-wrap justify-center gap-2"><x-badge :t="$p->status_pemesanan" /> <x-badge :t="$p->status_pembayaran" /></div>
         </div>
         <div class="p-6 sm:p-10">
+            @if ($menungguHarga)
+                <div role="status" class="mb-6 rounded-xl border border-gold bg-ivory px-5 py-4">
+                    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-burgundy">Menunggu penetapan harga</p>
+                    <p class="mt-1 text-sm text-charcoal/80">{{ \App\Models\Pemesanan::PESAN_MENUNGGU_HARGA }}</p>
+                </div>
+            @endif
             <dl>
                 <div class="{{ $baris }}"><dt class="text-charcoal/60">Nama Pemesan</dt><dd class="text-right font-medium">{{ $p->klien->nama }}</dd></div>
                 @if ($p->klien->alamat || $p->klien->petaUrl())
@@ -62,9 +69,11 @@
                         @foreach ($p->detail as $d)
                             <span class="block mb-1.5 last:mb-0">
                                 <span class="block">{{ $d->layanan?->nama ?? 'Layanan dihapus' }} × {{ $d->jumlah }}</span>
+                                <span class="block text-xs font-normal text-charcoal/60">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }} = {{ rupiah($d->subtotal) }}</span>
                                 @if ($d->custom_request)
                                     <span class="block text-xs font-normal text-charcoal/60 whitespace-pre-line"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</span>
                                 @endif
+                                @include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])
                             </span>
                         @endforeach
                     </dd>
@@ -81,7 +90,7 @@
                 {{-- Catatan umum hanya ada di pesanan lama; pesanan baru memakai custom request per layanan. --}}
                 @if ($p->catatan)<div class="{{ $baris }}"><dt class="text-charcoal/60">Catatan</dt><dd class="text-right whitespace-pre-line">{{ $p->catatan }}</dd></div>@endif
                 @if ($p->diskon > 0)<div class="{{ $baris }}"><dt class="text-charcoal/60">Diskon</dt><dd class="text-right font-medium">− {{ rupiah($p->diskon) }}</dd></div>@endif
-                <div class="{{ $baris }}"><dt class="text-charcoal/60">Total Biaya</dt><dd class="text-right font-medium">{{ rupiah($p->total_biaya) }}</dd></div>
+                <div class="{{ $baris }}"><dt class="text-charcoal/60">{{ $menungguHarga ? 'Estimasi Biaya (belum final)' : 'Total Biaya' }}</dt><dd class="text-right font-medium">{{ rupiah($p->total_biaya) }}</dd></div>
                 <div class="{{ $baris }}"><dt class="text-charcoal/60">Sudah Dibayar</dt><dd class="text-right font-medium text-green-700">{{ rupiah($bayar) }}</dd></div>
                 <div class="flex justify-between items-center pt-4"><dt class="font-medium text-burgundy">Sisa Tagihan</dt><dd class="font-serif text-2xl text-burgundy">{{ rupiah($sisa) }}</dd></div>
             </dl>
@@ -91,7 +100,7 @@
             @endif
             @if ($p->status_pemesanan === 'Dibatalkan')
                 @if ($bayar > 0)<p class="mt-5 rounded-xl bg-ivory border border-gold/30 p-4 text-xs text-charcoal/70">Pesanan ini dibatalkan. Dana yang sudah dikembalikan kepada Anda: <strong class="text-burgundy">{{ rupiah($kembali) }}</strong>. Untuk pertanyaan seputar pengembalian dana, silakan hubungi kami lewat WhatsApp.</p>@endif
-            @elseif ($sisa > 0)
+            @elseif ($sisa > 0 && ! $menungguHarga)
                 <div class="mt-5 rounded-xl bg-ivory border border-gold/30 p-4 text-xs space-y-1.5">
                     <div class="flex justify-between gap-4"><span class="text-charcoal/60">DP ({{ config('ikes.dp_persen') }}%)</span><span>{{ rupiah($p->dpTarget()) }}@if ($bayar > 0 && $bayar >= $p->dpTarget()) <span class="text-green-700">✓ terpenuhi</span>@endif</span></div>
                     <div class="flex justify-between gap-4"><span class="text-charcoal/60">Batas pelunasan</span><span class="{{ $p->sudahJatuhTempo() ? 'text-red-700 font-semibold' : '' }}">{{ tgl($p->batasPelunasan()) }}@if ($p->sudahJatuhTempo()) · sudah jatuh tempo @endif</span></div>

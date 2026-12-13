@@ -158,9 +158,28 @@ class NotifikasiService
     {
         return $this->aman(fn () => $this->untukAdmin(
             $p, NotifikasiPesanan::JENIS_PESANAN_BARU, 'Pesanan baru masuk',
-            $this->namaKlien($p) . " membuat pesanan {$p->kode} untuk acara " . tgl($p->tanggal_acara) . '. Estimasi ' . rupiah($p->total_biaya) . '.',
+            $this->namaKlien($p) . " membuat pesanan {$p->kode} untuk acara " . tgl($p->tanggal_acara) . '. Estimasi ' . rupiah($p->total_biaya) . '.'
+                . ($p->menungguHarga() ? ' Perlu penawaran: benefit diubah, tetapkan harganya.' : ''),
             $this->urlAdmin($p),
         ));
+    }
+
+    /** Admin menetapkan harga pesanan yang tadinya perlu penawaran -> pelanggan. */
+    public function hargaDitetapkan(Pemesanan $p): ?NotifikasiPesanan
+    {
+        return $this->aman(function () use ($p) {
+            $pesan = "Total pesanan {$p->kode} sudah ditetapkan: " . rupiah($p->total_biaya) . '.';
+            if ($p->status_pemesanan === 'Dikonfirmasi') {
+                $pesan .= ' Pesanan Anda sudah dikonfirmasi.';
+            } elseif ($p->status_pembayaran !== 'Lunas') {
+                $pesan .= ' DP ' . rupiah($p->dpTarget()) . ' sudah bisa dibayar.';
+                if ($p->dalamSoftLock()) {
+                    $pesan .= ' Batasnya ' . $p->soft_lock_sampai->copy()->timezone('Asia/Jakarta')->translatedFormat('j F Y, H:i') . ' WIB.';
+                }
+            }
+
+            return $this->untukPelanggan($p, NotifikasiPesanan::JENIS_STATUS, 'Harga pesanan sudah ditetapkan', $pesan, $this->urlPelanggan($p));
+        });
     }
 
     /** Bukti pembayaran baru dari pelanggan -> admin (perlu diverifikasi). */

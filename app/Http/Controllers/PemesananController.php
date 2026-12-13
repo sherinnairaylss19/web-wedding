@@ -2,13 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\StorePemesananRequest;
+use App\Http\Requests\{KalkulasiPemesananRequest, StorePemesananRequest};
 use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, EmailAdminService, KelayakanTestimoniService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
+use App\Services\{AturanPemesananService, EmailAdminService, KalkulasiHargaService, KelayakanTestimoniService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Validation\ValidationException;
 
 class PemesananController extends Controller
 {
@@ -37,13 +36,13 @@ class PemesananController extends Controller
         ]);
     }
 
-    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone, NotifikasiService $notifikasi, EmailAdminService $email)
+    public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone, NotifikasiService $notifikasi, EmailAdminService $email, KalkulasiHargaService $kalkulasi)
     {
         // Format, jendela tanggal H-30..H-90, dan maksimal 2 layanan berbeda sudah divalidasi di StorePemesananRequest.
         $d = $request->validated();
         $pelangganId = auth('pelanggan')->id();
 
-        $p = DB::transaction(function () use ($d, $aturan, $pelangganId, $milestone) {
+        $p = DB::transaction(function () use ($d, $aturan, $pelangganId, $milestone, $kalkulasi) {
             // Urutan penting: mutex lebih dulu (pemesanan diproses satu per satu), baru aturan yang bergantung pada data.
             // Kuota dan "1 akun = 1 pemesanan aktif" dibaca dengan locking read, jadi dua pemesanan bersamaan tidak sama-sama lolos.
             $aturan->kunci();
@@ -60,22 +59,9 @@ class PemesananController extends Controller
             // Klien dicocokkan lewat kolom no_hp_normal (0812-xxx = +62 812 xxx; unique dan terindeks): satu query, dan
             // nomor yang sama dengan format berbeda tidak menjadi dua klien. Klien yang dihapus lunak dipulihkan.
             $klien = Klien::cariAtauBuat($d['no_hp'], $d['nama'], $d['alamat'] ?? null, $alamatLat, $alamatLng);
-            // Baris dengan layanan yang sama digabung (custom request-nya ikut digabung per layanan). Paket Wedding
-            // selalu berjumlah 1 (ditegakkan di server), sedangkan Catering dijumlahkan per porsi/box.
-            $layanan = Layanan::aktif()->whereIn('id', collect($d['items'])->pluck('layanan_id'))->get()->keyBy('id');
-            $baris = collect($d['items'])->groupBy('layanan_id')->map(function ($rows, $id) use ($layanan) {
-                $l = $layanan->get((int) $id);
-                if (! $l) {
-                    throw ValidationException::withMessages(['items' => 'Salah satu layanan yang dipilih sudah tidak tersedia.']);
-                }
-                $permintaan = $rows->pluck('custom_request')->map(fn ($r) => trim((string) $r))->filter()->unique()->implode("\n");
-                return [
-                    'layanan' => $l,
-                    'jumlah' => $l->kategori === 'Wedding' ? 1 : min(100000, (int) $rows->sum('jumlah')),
-                    'custom_request' => $permintaan !== '' ? $permintaan : null,
-                ];
-            });
-            $subtotal = (int) $baris->sum(fn ($b) => $b['layanan']->harga * $b['jumlah']);
+            // Penggabungan baris, jumlah efektif, harga, dan benefit dihitung di KalkulasiHargaService (sama dengan pratinjau).
+            $baris = $kalkulasi->susun($d['items']);
+            $subtotal = $kalkulasi->total($baris);
             // Kode diambil dari penghitung per tahun (kunci baris di DB), bukan dari count(): aman untuk pemesanan
             // bersamaan dan untuk pesanan yang pernah dihapus. Dipanggil di dalam transaksi ini.
             $p = Pemesanan::create([
@@ -90,13 +76,15 @@ class PemesananController extends Controller
                 'metode_bayar_pilihan' => $d['metode_bayar_pilihan'] ?? null,
                 'total_biaya' => $subtotal,
                 // Soft-lock: slot tanggal ini ditahan sampai tenggat (null bila soft-lock nonaktif). Dibayar/bukti terkirim = hard-lock.
-                'soft_lock_sampai' => $aturan->softLockSampai(),
+                // Perlu penawaran: tenggat DP baru berjalan setelah admin menetapkan harga (Admin\PemesananController::ubahRincian).
+                'soft_lock_sampai' => $baris->contains(fn ($b) => $b['rincian_harga']['perlu_penawaran']) ? null : $aturan->softLockSampai(),
             ]);
             foreach ($baris as $b) {
                 $p->detail()->create([
                     'layanan_id' => $b['layanan']->id, 'jumlah' => $b['jumlah'],
-                    'harga_satuan' => $b['layanan']->harga, 'subtotal' => $b['layanan']->harga * $b['jumlah'],
+                    'harga_satuan' => $b['harga_satuan'], 'subtotal' => $b['subtotal'],
                     'custom_request' => $b['custom_request'],
+                    'custom_benefits' => $b['custom_benefits'], 'rincian_harga' => $b['rincian_harga'],
                 ]);
             }
             // Tahapan awal checklist kesiapan acara (sesuai kategori layanan), satu transaksi dengan pesanannya.
@@ -113,6 +101,28 @@ class PemesananController extends Controller
         // URL bertanda tangan: ringkasan (berisi data pribadi) tidak bisa dibuka dengan menebak kode.
         // Flash 'baru' membuat halaman ringkasan langsung membuka WhatsApp owner (hanya sekali).
         return redirect(URL::signedRoute('pemesanan.ringkasan', ['pemesanan' => $p->kode]))->with('baru', true);
+    }
+
+    /** Pratinjau harga (JSON) untuk form pemesanan. Tidak menyimpan apa pun. */
+    public function kalkulasi(KalkulasiPemesananRequest $request, KalkulasiHargaService $kalkulasi)
+    {
+        $baris = $kalkulasi->susun($request->validated()['items']);
+        $total = $kalkulasi->total($baris);
+
+        return response()->json([
+            'items' => $baris->map(fn ($b) => [
+                'layanan_id' => $b['layanan']->id,
+                'nama' => $b['layanan']->nama,
+                'jumlah' => $b['jumlah'],
+                'harga_satuan' => $b['harga_satuan'],
+                'subtotal' => $b['subtotal'],
+                'custom_benefits' => $b['custom_benefits'],
+                'rincian_harga' => $b['rincian_harga'],
+            ])->all(),
+            'total' => $total,
+            'dp' => (int) ceil($total * config('ikes.dp_persen') / 100),
+            'perlu_penawaran' => $baris->contains(fn ($b) => $b['rincian_harga']['perlu_penawaran']),
+        ]);
     }
 
     /**
@@ -134,7 +144,8 @@ class PemesananController extends Controller
             . ($p->petaUrl() ? "Peta Lokasi: {$p->petaUrl()}\n" : '')
             . ($p->klien->petaUrl() ? "Peta Alamat Klien: {$p->klien->petaUrl()}\n" : '')
             . ($p->metode_bayar_pilihan ? "Metode Bayar: {$p->metode_bayar_pilihan}\n" : '')
-            . 'Estimasi: ' . rupiah($p->total_biaya);
+            . 'Estimasi: ' . rupiah($p->total_biaya)
+            . ($p->menungguHarga() ? "\nPERLU PENAWARAN: tetapkan harga di panel admin sebelum klien bisa membayar DP." : '');
 
         $wa->kirim(config('ikes.wa_number'), $pesan);
     }

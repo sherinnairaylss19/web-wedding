@@ -21,6 +21,13 @@
     $awal = old('items');
     $awal = is_array($awal) && $awal ? $awal : [['layanan_id' => $dipilih, 'jumlah' => 1]];
     $indeksBerikut = max(array_map('intval', array_keys($awal))) + 1;
+    // Konfigurasi benefit dan pratinjau harga untuk public/js/pemesanan-layanan.js.
+    $pemesananCfg = [
+        'url' => route('pemesanan.kalkulasi', [], false),
+        'maksBenefit' => \App\Models\Layanan::MAKS_BENEFIT,
+        'maksPanjang' => \App\Models\Layanan::MAKS_PANJANG_BENEFIT,
+        'katalog' => $layanan->mapWithKeys(fn ($l) => [$l->id => $l->daftar_benefit]),
+    ];
     $namaTanggalPenuh = collect($tanggalPenuh)->map(fn ($t) => tgl($t))->implode(', ');
     // Ketersediaan per tanggal yang sudah punya pesanan: sisa slot = kapasitas harian - kuota terpakai (tanggal tanpa pesanan masih kosong penuh).
     // Kapasitas khusus per tanggal dari admin (['Y-m-d' => maks]; 0 = ditutup) menggantikan kapasitas bawaan pada tanggal itu, dan tanggal
@@ -77,7 +84,7 @@
 
         <div>
             <label class="lbl">Layanan <span class="text-red-600">*</span></label>
-            @error('items')<div class="rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 mb-3" role="alert">{{ $message }}</div>@enderror
+            <div id="errLayanan" class="rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 mb-3" role="alert" @unless ($errors->has('items')) hidden @endunless>{{ $errors->first('items') }}</div>
             <div id="rows" class="space-y-3" data-maks="{{ $maksLayanan }}" data-next="{{ $indeksBerikut }}">
                 @foreach ($awal as $i => $it)
                     @include('client._baris-layanan', ['i' => $i, 'it' => is_array($it) ? $it : [], 'layanan' => $layanan])
@@ -85,7 +92,7 @@
             </div>
             <template id="tplRow">@include('client._baris-layanan', ['i' => '__I__', 'it' => [], 'layanan' => $layanan])</template>
             <button type="button" id="addRow" class="mt-3 text-sm font-medium text-burgundy hover:text-gold-dark transition">＋ Tambah layanan lain</button>
-            <p class="text-[11px] text-charcoal/50 mt-2">Maksimal {{ $maksLayanan }} layanan berbeda dalam satu pemesanan. Paket Wedding dipesan per paket (jumlah 1). Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan.</p>
+            <p class="text-[11px] text-charcoal/50 mt-2">Maksimal {{ $maksLayanan }} layanan berbeda dalam satu pemesanan. Paket Wedding dipesan per paket (jumlah 1). Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan. Benefit boleh diubah; layanan dengan benefit berbeda dari katalog perlu penawaran harga dari admin.</p>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-5">
@@ -138,87 +145,15 @@
 <script>
 // Konfigurasi peta; URL relatif agar tetap sama-origin walau APP_URL berbeda dari alamat yang dibuka di browser.
 window.IKES_PETA = @json($petaCfg);
+window.IKES_PEMESANAN = @json($pemesananCfg);
 </script>
+<script src="{{ asset('js/pemesanan-layanan.js') }}?v={{ filemtime(public_path('js/pemesanan-layanan.js')) }}"></script>
 <script src="{{ asset('js/peta-picker.js') }}?v={{ filemtime(public_path('js/peta-picker.js')) }}" defer></script>
 <script>
 (() => {
-    const rowsEl = document.getElementById('rows'), tpl = document.getElementById('tplRow'), addBtn = document.getElementById('addRow');
-    const panel = document.getElementById('panel');
-    const MAKS = parseInt(rowsEl.dataset.maks, 10) || 2;
     const PENUH = @json($tanggalPenuh), MAKS_TGL = {{ $maksPerTanggal }};
     const KHUSUS = @json($kapasitasKhusus);   // kapasitas khusus per tanggal dari admin (menggantikan MAKS_TGL pada tanggal itu)
     const TERPAKAI = @json($kuotaTerpakai);
-    let next = parseInt(rowsEl.dataset.next, 10) || 0;
-
-    const rp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
-    const baris = () => Array.from(rowsEl.querySelectorAll('[data-row]'));
-    const el = (tag, cls, teks) => { const e = document.createElement(tag); if (cls) e.className = cls; if (teks !== undefined) e.textContent = teks; return e; };
-    const pilihan = r => { const s = r.querySelector('[data-layanan]'); return s.value && s.selectedOptions[0] ? s.selectedOptions[0].dataset : null; };
-    const hitung = ta => { const c = ta.closest('[data-row]').querySelector('[data-hitung]'); if (c) c.textContent = ta.value.length; };
-
-    function sync() {
-        baris().forEach(r => {
-            const o = pilihan(r), q = r.querySelector('[data-jumlah]');
-            q.readOnly = !!o && o.kategori === 'Wedding';          // paket Wedding selalu 1
-            if (q.readOnly) q.value = 1;
-            hitung(r.querySelector('[data-request]'));
-        });
-        const n = baris().length;
-        rowsEl.querySelectorAll('[data-hapus-baris]').forEach(b => b.classList.toggle('invisible', n <= 1));
-        addBtn.classList.toggle('hidden', n >= MAKS);
-        render();
-    }
-
-    function render() {
-        // Gabungkan layanan yang sama, sama persis dengan aturan di server (Wedding selalu 1).
-        const gabung = {};
-        baris().forEach(r => {
-            const o = pilihan(r);
-            if (!o) return;
-            const key = r.querySelector('[data-layanan]').value;
-            const n = Math.max(1, parseInt(r.querySelector('[data-jumlah]').value, 10) || 1);
-            gabung[key] = { o, n: o.kategori === 'Wedding' ? 1 : (gabung[key] ? gabung[key].n : 0) + n };
-        });
-        const items = Object.values(gabung);
-        panel.replaceChildren();
-        if (!items.length) {
-            panel.appendChild(el('p', 'text-sm text-charcoal/60', 'Belum ada layanan dipilih. Pilih layanan pada formulir untuk melihat estimasi biaya.'));
-            return;
-        }
-        const ul = el('ul', 'space-y-4 text-sm');
-        let total = 0;
-        items.forEach(({ o, n }) => {
-            const harga = parseInt(o.harga, 10) || 0, sub = harga * n;
-            total += sub;
-            const li = el('li', 'flex justify-between gap-3'), kiri = el('div');
-            kiri.append(el('p', 'font-medium text-burgundy', o.nama), el('p', 'text-xs text-charcoal/60', n + ' × ' + rp(harga) + (o.satuan ? ' ' + o.satuan : '')));
-            li.append(kiri, el('span', 'whitespace-nowrap', rp(sub)));
-            ul.appendChild(li);
-        });
-        const foot = el('div', 'mt-5 pt-4 border-t border-gold/30 flex justify-between items-baseline');
-        foot.append(el('span', 'font-medium text-burgundy text-sm', 'Estimasi Total'), el('span', 'font-serif text-xl text-burgundy', rp(total)));
-        panel.append(ul, foot);
-    }
-
-    rowsEl.addEventListener('change', e => {
-        if (!e.target.matches('[data-layanan]')) return;
-        const r = e.target.closest('[data-row]'), o = pilihan(r);
-        if (o) r.querySelector('[data-jumlah]').value = o.kategori === 'Catering' ? 100 : 1;
-        sync();
-    });
-    rowsEl.addEventListener('input', e => {
-        if (e.target.matches('[data-jumlah]')) render();
-        if (e.target.matches('[data-request]')) hitung(e.target);
-    });
-    rowsEl.addEventListener('click', e => {
-        const b = e.target.closest('[data-hapus-baris]');
-        if (b && baris().length > 1) { b.closest('[data-row]').remove(); sync(); }
-    });
-    addBtn.addEventListener('click', () => {
-        if (baris().length >= MAKS) return;
-        rowsEl.insertAdjacentHTML('beforeend', tpl.innerHTML.replaceAll('__I__', String(next++)));
-        sync();
-    });
 
     // Tanggal yang kuotanya penuh: tampilkan peringatan dan cegah kirim (server tetap memeriksa).
     const tgl = document.getElementById('tanggal_acara'), info = document.getElementById('tglPenuh');
@@ -239,7 +174,6 @@ window.IKES_PETA = @json($petaCfg);
     }
     tgl.addEventListener('change', cekTanggal);
 
-    sync();
     cekTanggal();
 })();
 </script>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Layanan;
 use App\Models\Pembayaran;
 use App\Rules\NomorWhatsApp;
 use App\Services\AturanPemesananService;
@@ -24,6 +25,69 @@ class StorePemesananRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('items')) {
+            $this->merge(['items' => self::rapikanItems($this->input('items'))]);
+        }
+    }
+
+    /**
+     * Buang poin benefit kosong dan duplikat sebelum divalidasi, sehingga batas 20 dihitung dari poin yang benar-benar terisi.
+     * Nilai yang bukan teks dibiarkan agar ditolak validasi.
+     */
+    public static function rapikanItems(mixed $items): mixed
+    {
+        if (! is_array($items)) return $items;
+
+        foreach ($items as &$row) {
+            if (! is_array($row) || ! is_array($row['custom_benefits'] ?? null)) continue;
+            $teks = array_filter($row['custom_benefits'], 'is_string');
+            $lain = array_filter($row['custom_benefits'], fn ($p) => $p !== null && ! is_string($p));
+            $row['custom_benefits'] = [...(Layanan::bersihkanBenefit($teks) ?? []), ...array_values($lain)];
+        }
+
+        return $items;
+    }
+
+    /** Aturan items, dipakai bersama oleh penyimpanan dan pratinjau harga. */
+    public static function aturanItems(): array
+    {
+        // Panjang tiap poin dicek di closure (bukan aturan "custom_benefits.*") agar daftar kosong tetap ikut di validated().
+        $panjangPoin = function (string $attribute, mixed $value, \Closure $fail) {
+            foreach (is_array($value) ? $value : [] as $p) {
+                if (! is_string($p) || mb_strlen($p) > Layanan::MAKS_PANJANG_BENEFIT) {
+                    $fail('Setiap poin benefit harus berupa teks, maksimal ' . Layanan::MAKS_PANJANG_BENEFIT . ' karakter.');
+                    return;
+                }
+            }
+        };
+
+        return [
+            'items' => 'required|array|min:1|max:10',
+            'items.*.layanan_id' => ['required', Rule::exists('layanan', 'id')->where('aktif', true)],
+            'items.*.jumlah' => 'required|integer|min:1|max:100000',
+            'items.*.custom_request' => 'nullable|string|max:1000',
+            'items.*.custom_benefits' => ['nullable', 'array', 'max:' . Layanan::MAKS_BENEFIT, $panjangPoin],
+        ];
+    }
+
+    public static function pesanItems(): array
+    {
+        return [
+            'items.required' => 'Pilih minimal satu layanan.',
+            'items.max' => 'Terlalu banyak baris layanan. Gabungkan baris yang sama.',
+            'items.*.layanan_id.required' => 'Silakan pilih layanan pada setiap baris, atau hapus baris yang kosong.',
+            'items.*.layanan_id.exists' => 'Layanan yang dipilih sudah tidak tersedia.',
+            'items.*.jumlah.required' => 'Jumlah wajib diisi pada setiap layanan.',
+            'items.*.jumlah.min' => 'Jumlah minimal 1.',
+            'items.*.jumlah.max' => 'Jumlah maksimal 100.000.',
+            'items.*.jumlah.integer' => 'Jumlah harus berupa angka bulat.',
+            'items.*.custom_request.max' => 'Custom request maksimal 1000 karakter per layanan.',
+            'items.*.custom_benefits.max' => 'Maksimal ' . Layanan::MAKS_BENEFIT . ' poin benefit per layanan.',
+        ];
+    }
+
     public function rules(): array
     {
         // Titik peta bersifat opsional, tetapi lat dan lng harus datang berpasangan dan berada dalam rentang koordinat bumi.
@@ -36,10 +100,7 @@ class StorePemesananRequest extends FormRequest
             'alamat' => 'nullable|string|max:255',
             'alamat_lat' => $lat('alamat_lng'),
             'alamat_lng' => $lng('alamat_lat'),
-            'items' => 'required|array|min:1|max:10',
-            'items.*.layanan_id' => ['required', Rule::exists('layanan', 'id')->where('aktif', true)],
-            'items.*.jumlah' => 'required|integer|min:1|max:100000',
-            'items.*.custom_request' => 'nullable|string|max:1000',
+            ...self::aturanItems(),
             'tanggal_acara' => 'required|date',
             'lokasi_acara' => 'required|string|min:3|max:255',
             'lokasi_lat' => $lat('lokasi_lng'),
@@ -60,14 +121,7 @@ class StorePemesananRequest extends FormRequest
             }
         }
 
-        return [
-            'items.required' => 'Pilih minimal satu layanan.',
-            'items.max' => 'Terlalu banyak baris layanan. Gabungkan baris yang sama.',
-            'items.*.layanan_id.required' => 'Silakan pilih layanan pada setiap baris, atau hapus baris yang kosong.',
-            'items.*.layanan_id.exists' => 'Layanan yang dipilih sudah tidak tersedia.',
-            'items.*.jumlah.required' => 'Jumlah wajib diisi pada setiap layanan.',
-            'items.*.jumlah.min' => 'Jumlah minimal 1.',
-            'items.*.custom_request.max' => 'Custom request maksimal 1000 karakter per layanan.',
+        return self::pesanItems() + [
             'metode_bayar_pilihan.in' => 'Metode pembayaran tidak dikenal.',
         ] + $pesanTitik;
     }

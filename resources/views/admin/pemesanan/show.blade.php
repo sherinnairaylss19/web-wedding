@@ -3,8 +3,14 @@
 @section('content')
 @php
     $k = $p->klien; $sisa = $p->sisa(); $bayar = $p->terbayar();
+    $menungguHarga = $p->menungguHarga();
     // WhatsApp ke PELANGGAN pesanan ini (nomor dinormalkan ke 62...), bukan ke nomor resmi.
-    $waKlien = wa_url($k->no_hp, "Halo Kak {$k->nama}, kami dari Ike's Gallery mengenai pesanan {$p->kode} untuk acara " . tgl_long($p->tanggal_acara) . '.');
+    $pesanWa = "Halo Kak {$k->nama}, kami dari Ike's Gallery mengenai pesanan {$p->kode} untuk acara " . tgl_long($p->tanggal_acara) . '.';
+    // Ada perubahan benefit: sertakan rincian final dan harganya agar bisa langsung dikonfirmasi ke klien.
+    if ($p->detail->contains(fn ($d) => $d->benefitDiubah())) {
+        $pesanWa .= "\n\nRincian pesanan:\n" . $p->daftarLayananTeks() . "\n" . ($menungguHarga ? 'Estimasi sementara: ' : 'Total: ') . rupiah($p->total_biaya);
+    }
+    $waKlien = wa_url($k->no_hp, $pesanWa);
     // Baris pendukung lokasi di bawah alamat: patokan dan tautan peta (koordinat dari form pemesanan).
     $patokan = fn (?string $t) => $t ? '<span class="block text-xs font-normal text-charcoal/60">' . e($t) . '</span>' : '';
     $tautPeta = fn (?string $u) => $u ? '<a href="' . e($u) . '" target="_blank" rel="noopener" class="block text-xs font-normal text-burgundy underline">Lihat di peta</a>' : '';
@@ -14,7 +20,7 @@
     <div><a href="{{ route('admin.pemesanan.index') }}" class="text-sm text-gold-dark hover:text-burgundy">← Daftar pemesanan</a>
         <p class="font-mono text-2xl text-burgundy mt-1">{{ $p->kode }} <span class="align-middle ml-2"><x-badge :t="$p->status_pemesanan" /> <x-badge :t="$p->status_pembayaran" /></span></p></div>
     <div class="flex flex-wrap gap-2">
-        @if ($p->status_pemesanan === 'Dibatalkan')@elseif ($sisa > 0)<button type="button" onclick="openModal('mPay')" class="btn btn-p btn-sm">💳 Catat Pembayaran</button>@else<span class="inline-flex items-center px-3 text-xs font-semibold text-green-700 border border-green-600 rounded-full">✓ Lunas</span>@endif
+        @if ($p->status_pemesanan === 'Dibatalkan')@elseif ($menungguHarga)<span class="inline-flex items-center px-3 text-xs font-semibold text-burgundy border border-gold rounded-full">Pembayaran ditahan</span>@elseif ($sisa > 0)<button type="button" onclick="openModal('mPay')" class="btn btn-p btn-sm">💳 Catat Pembayaran</button>@else<span class="inline-flex items-center px-3 text-xs font-semibold text-green-700 border border-green-600 rounded-full">✓ Lunas</span>@endif
         <button type="button" onclick="openModal('mRes')" class="btn btn-o btn-sm">📅 Ubah Tanggal</button>
         @unless (in_array($p->status_pemesanan, ['Selesai', 'Dibatalkan'], true))<button type="button" onclick="openModal('mRinci')" class="btn btn-o btn-sm">🧮 Ubah Rincian</button>@endunless
         @if ($p->status_pemesanan === 'Dibatalkan' && $p->dana_batal === 'hangus' && $p->saldoRefund() > 0)<button type="button" onclick="openModal('mRefund')" class="btn btn-p btn-sm">↩️ Catat Pengembalian</button>@endif
@@ -22,6 +28,16 @@
         @if ($waKlien)<a target="_blank" rel="noopener" href="{{ $waKlien }}" class="btn btn-o btn-sm">💬 WhatsApp Klien</a>@endif
     </div>
 </div>
+
+@if ($menungguHarga)
+<div role="alert" class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold bg-burgundy px-6 py-5 text-white">
+    <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.25em] text-gold">Perlu penawaran</p>
+        <p class="mt-1 text-sm text-white/85">Klien mengubah benefit. Konfirmasi pesanan, pembayaran DP, dan invoice ditahan sampai harga ditetapkan.</p>
+    </div>
+    <button type="button" onclick="openModal('mRinci')" class="rounded-full bg-gold px-5 py-2 text-sm font-semibold text-burgundy-dark">Tetapkan Harga</button>
+</div>
+@endif
 
 <div class="grid lg:grid-cols-3 gap-6 items-start">
 <div class="lg:col-span-2 space-y-6">
@@ -39,7 +55,7 @@
 
     <div class="card overflow-hidden"><div class="px-6 py-4 border-b border-gold/20"><h2 class="font-serif text-lg text-burgundy">Rincian Layanan</h2></div>
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan</th><th class="text-right">Subtotal</th></tr></thead><tbody>
-            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
+            @foreach ($p->detail as $d)<tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif @include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])</td><td>{{ $d->jumlah }}</td><td>{{ rupiah($d->harga_satuan) }}</td><td class="text-right">{{ rupiah($d->subtotal) }}</td></tr>@endforeach
             @if ($p->diskon > 0)<tr><td colspan="3" class="text-right text-charcoal/60">Diskon</td><td class="text-right text-red-700">− {{ rupiah($p->diskon) }}</td></tr>@endif
             <tr><td colspan="3" class="text-right font-semibold text-burgundy">Total</td><td class="text-right font-semibold text-burgundy">{{ rupiah($p->total_biaya) }}</td></tr>
         </tbody></table></div></div>
@@ -98,9 +114,13 @@
 
                 @if ($x->status === \App\Models\KonfirmasiPembayaran::MENUNGGU)
                     <div class="flex flex-wrap items-start gap-3">
+                        @if ($menungguHarga)
+                            <p class="text-xs text-burgundy">Tetapkan harga dulu sebelum menerima.</p>
+                        @else
                         <form method="POST" action="{{ route('admin.pemesanan.konfirmasi.terima', [$p, $x]) }}" onsubmit="return confirm('Terima konfirmasi ini dan catat sebagai pembayaran?')">@csrf
                             <button type="submit" class="btn btn-p btn-sm">✓ Terima</button>
                         </form>
+                        @endif
                         <details class="min-w-[16rem] flex-1" @if ($tolakBuka) open data-terbuka="ya" @endif>
                             <summary class="btn btn-r btn-sm list-none cursor-pointer">✕ Tolak</summary>
                             <form method="POST" action="{{ route('admin.pemesanan.konfirmasi.tolak', [$p, $x]) }}" class="mt-3 space-y-2">@csrf
@@ -303,9 +323,11 @@
     <form method="POST" action="{{ route('admin.pemesanan.rincian', $p) }}" class="space-y-5">@csrf @method('PUT')
         <div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Layanan</th><th>Jumlah</th><th>Harga Satuan (Rp)</th><th>Hapus</th></tr></thead><tbody>
             @foreach ($p->detail as $d)
-            <tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5 max-w-[14rem]"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif</td>
+            <tr><td>{{ $d->layanan?->nama ?? 'Layanan dihapus' }}@if ($d->custom_request)<div class="text-xs text-charcoal/60 whitespace-pre-line mt-0.5 max-w-[14rem]"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</div>@endif
+                    @if ($d->benefitDiubah())<div class="max-w-[14rem]">@include('pemesanan._benefit', ['d' => $d, 'tandai' => $menungguHarga])</div>@endif</td>
                 <td><input type="number" min="1" name="item[{{ $d->id }}][jumlah]" value="{{ old('item.' . $d->id . '.jumlah', $d->jumlah) }}" class="inp w-24"></td>
-                <td><input type="number" min="0" name="item[{{ $d->id }}][harga_satuan]" value="{{ old('item.' . $d->id . '.harga_satuan', $d->harga_satuan) }}" class="inp w-36"></td>
+                <td><input type="number" min="0" name="item[{{ $d->id }}][harga_satuan]" value="{{ old('item.' . $d->id . '.harga_satuan', $d->harga_satuan) }}" class="inp w-36">
+                    @if ($d->perluPenawaran())<label class="mt-2 flex items-start gap-1.5 text-[11px] text-burgundy"><input type="checkbox" name="item[{{ $d->id }}][tetapkan]" value="1" class="mt-0.5" @checked(old('item.' . $d->id . '.tetapkan'))><span>Harga ini sudah final (centang bila angkanya tidak berubah)</span></label>@endif</td>
                 <td><input type="checkbox" name="item[{{ $d->id }}][hapus]" value="1" aria-label="Hapus {{ $d->layanan?->nama ?? 'layanan' }}" @checked(old('item.' . $d->id . '.hapus'))></td></tr>
             @endforeach
         </tbody></table></div>

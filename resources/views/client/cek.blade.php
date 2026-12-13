@@ -37,6 +37,7 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <x-badge :t="$p->status_pemesanan" />
                                 <x-badge :t="$p->status_pembayaran" />
+                                @if ($p->menungguHarga())<span class="rounded-full border border-gold bg-burgundy px-2.5 py-0.5 text-[10px] font-semibold text-gold">Menunggu harga admin</span>@endif
                                 <span class="text-sm font-medium text-burgundy">{{ rupiah($p->total_biaya) }}</span>
                             </div>
                         </a>

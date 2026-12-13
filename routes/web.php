@@ -29,6 +29,8 @@ Route::get('/profil', [PublicController::class, 'profil'])->name('profil');
 Route::middleware('pelanggan')->group(function () {
     Route::get('/pemesanan', [PemesananController::class, 'create'])->name('pemesanan.create');
     Route::post('/pemesanan', [PemesananController::class, 'store'])->middleware('throttle:10,1')->name('pemesanan.store');
+    // Awalan 'kalkulasi' memberi penghitung sendiri: tanpa itu pratinjau harga ikut menghabiskan jatah throttle submit pemesanan.
+    Route::post('/pemesanan/kalkulasi', [PemesananController::class, 'kalkulasi'])->middleware('throttle:60,1,kalkulasi')->name('pemesanan.kalkulasi');
     Route::get('/akun', [AkunController::class, 'index'])->name('akun');
 
     // Pencarian alamat untuk peta di form pemesanan (JSON; Nominatim dipanggil dari server, lihat GeocodingService).

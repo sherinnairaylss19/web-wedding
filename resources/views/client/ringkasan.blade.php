@@ -23,19 +23,37 @@
                 <p class="text-xs text-charcoal/50 mt-2" id="hint">Klik kode untuk menyalin. Kode dipakai untuk mengirim testimoni setelah acara.</p>
                 <p class="text-xs text-charcoal/50 mt-1">Pantau status pesanan kapan saja lewat <a href="{{ route('akun') }}" class="text-burgundy underline">Akun Saya</a> atau menu <a href="{{ route('pemesanan.cek') }}" class="text-burgundy underline">Cek Pesanan</a>.</p>
             </div>
+            @if ($p->menungguHarga())
+                <div role="status" class="mb-6 rounded-xl border border-gold bg-ivory px-5 py-4">
+                    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-burgundy">Menunggu penetapan harga</p>
+                    <p class="mt-1 text-sm text-charcoal/80">{{ \App\Models\Pemesanan::PESAN_MENUNGGU_HARGA }}</p>
+                </div>
+            @endif
             <dl>
                 {!! $row('Status Pemesanan', e($p->status_pemesanan)) !!}
                 {!! $row('Nama Pemesan', e($p->klien->nama)) !!}
                 {!! $row('Kontak', e($p->klien->no_hp)) !!}
                 {{-- Setiap layanan satu blok: nama × jumlah, lalu custom request-nya (format sama dengan halaman status, Akun Saya, dan admin). --}}
-                {!! $row('Layanan', $p->detail->map(fn($d) => '<span class="block mb-1.5 last:mb-0"><span class="block">' . e($d->layanan?->nama ?? 'Layanan dihapus') . ' × ' . $d->jumlah . '</span>' . ($d->custom_request ? '<span class="block text-xs font-normal text-charcoal/60 whitespace-pre-line"><span class="font-medium">Custom request:</span> ' . e($d->custom_request) . '</span>' : '') . '</span>')->implode('')) !!}
+                <div class="flex justify-between gap-6 py-2.5 border-b border-gray-100 text-sm">
+                    <dt class="text-charcoal/60">Layanan</dt>
+                    <dd class="text-right font-medium">
+                        @foreach ($p->detail as $d)
+                            <span class="block mb-1.5 last:mb-0">
+                                <span class="block">{{ $d->layanan?->nama ?? 'Layanan dihapus' }} × {{ $d->jumlah }}</span>
+                                <span class="block text-xs font-normal text-charcoal/60">{{ rupiah($d->harga_satuan) }} × {{ $d->jumlah }} = {{ rupiah($d->subtotal) }}</span>
+                                @if ($d->custom_request)<span class="block text-xs font-normal text-charcoal/60 whitespace-pre-line"><span class="font-medium">Custom request:</span> {{ $d->custom_request }}</span>@endif
+                                @include('pemesanan._benefit', ['d' => $d, 'tandai' => $p->menungguHarga()])
+                            </span>
+                        @endforeach
+                    </dd>
+                </div>
                 {!! $row('Tanggal Acara', e(tgl_long($p->tanggal_acara))) !!}
                 @if ($p->klien->alamat || $p->klien->petaUrl()){!! $row('Alamat Pemesan', e($p->klien->alamat ?: '-') . $tautPeta($p->klien->petaUrl())) !!}@endif
                 {!! $row('Lokasi Acara', e($p->lokasi_acara) . $patokan($p->lokasi_detail) . $tautPeta($p->petaUrl())) !!}
                 {{-- Catatan umum hanya ada di pesanan lama; permintaan khusus kini per layanan (custom request di atas). --}}
                 @if ($p->catatan){!! $row('Catatan', e($p->catatan)) !!}@endif
                 @if ($p->diskon > 0){!! $row('Diskon', '− ' . e(rupiah($p->diskon))) !!}@endif
-                <div class="flex justify-between items-center pt-4"><dt class="font-medium text-burgundy">Estimasi Total</dt><dd class="font-serif text-2xl text-burgundy">{{ rupiah($p->total_biaya) }}</dd></div>
+                <div class="flex justify-between items-center pt-4"><dt class="font-medium text-burgundy">{{ $p->menungguHarga() ? 'Estimasi Total (belum final)' : 'Estimasi Total' }}</dt><dd class="font-serif text-2xl text-burgundy">{{ rupiah($p->total_biaya) }}</dd></div>
             </dl>
             @if (session('baru'))
             <div id="auto-wa" class="mt-8 rounded-xl border border-gold/50 bg-gold/10 px-4 py-3 text-center text-sm text-burgundy">
