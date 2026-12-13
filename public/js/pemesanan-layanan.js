@@ -1,3 +1,4 @@
+
 /*
  * Form pemesanan: baris layanan, benefit yang bisa diubah klien, dan pratinjau harga dari POST /pemesanan/kalkulasi.
  * Harga tidak pernah dihitung di browser; semua angka berasal dari server (KalkulasiHargaService).
@@ -18,6 +19,28 @@
     const idLayanan = r => q(r, '[data-layanan]').value;
     const kategori = r => { const s = q(r, '[data-layanan]'); return s.value ? s.selectedOptions[0].dataset.kategori : null; };
     const hitungHuruf = ta => { q(ta.closest('[data-row]'), '[data-hitung]').textContent = ta.value.length; };
+
+    // Nonaktifkan layanan yang sudah dipilih pada baris lainnya.
+    function perbaruiPilihanLayanan() {
+        const semuaBaris = baris();
+
+        semuaBaris.forEach(r => {
+            const select = q(r, '[data-layanan]');
+            const dipakai = new Set(
+                semuaBaris
+                    .filter(x => x !== r)
+                    .map(idLayanan)
+                    .filter(Boolean)
+            );
+
+            Array.from(select.options).forEach(option => {
+                if (!option.value) return;
+
+                // Pilihan aktif pada baris sendiri tetap bisa dipertahankan.
+                option.disabled = dipakai.has(option.value) && option.value !== select.value;
+            });
+        });
+    }
 
     // Sama dengan Layanan::bersihkanBenefit di server: rapikan spasi, buang yang kosong dan duplikat.
     function rapikan(daftar) {
@@ -63,7 +86,7 @@
         const pertama = r.dataset.untuk === undefined;
         r.dataset.untuk = id;
         q(r, '[data-benefit]').hidden = !id;
-        q(r, '[data-penanda]').disabled = !id;      // penanda: "semua poin dihapus" tetap terkirim sebagai daftar kosong
+        q(r, '[data-penanda]').disabled = !id;
         if (!pertama) q(r, '[data-benefit-error]').textContent = '';
         // data-lama = isian sebelum validasi server gagal; dipakai sekali saat halaman dimuat.
         const daftar = !id ? [] : (r.dataset.lama !== undefined ? JSON.parse(r.dataset.lama) : (cfg.katalog[id] || []));
@@ -113,7 +136,7 @@
         const { rows, items } = muatan();
         baris().forEach(r => { if (!idLayanan(r)) q(r, '[data-rincian]').hidden = true; });
         const kunci = JSON.stringify(items);
-        if (kunci === kunciTerakhir) return;        // tidak ada yang mengubah harga
+        if (kunci === kunciTerakhir) return;
         kunciTerakhir = kunci;
         const no = ++nomor;
         clearTimeout(timer);
@@ -143,7 +166,7 @@
             });
             data = await res.json().catch(() => null);
         } catch (e) { /* ditangani di bawah */ }
-        if (no !== nomor) return;                   // jawaban lama, sudah ada perubahan baru
+        if (no !== nomor) return;
         panel.removeAttribute('aria-busy');
         if (res && res.ok && data) return tampilkan(rows, data);
         if (res && res.status === 422 && data && data.errors) return tampilkanGalat(rows, data.errors);
@@ -174,8 +197,6 @@
             if (item.penyesuaian) pasangan('Penyesuaian benefit', selisih(item.penyesuaian));
             pasangan('Subtotal', rp(item.subtotal), 'whitespace-nowrap font-semibold text-burgundy');
             box.replaceChildren(dl);
-            const sama = rows.filter(x => idLayanan(x) === idLayanan(r)).length;
-            if (sama > 1) box.appendChild(el('p', 'text-[11px] text-charcoal/50 mt-1', 'Gabungan dari ' + sama + ' baris layanan yang sama.'));
             if (item.rincian_harga.perlu_penawaran) {
                 box.appendChild(el('p', 'mt-2 inline-block rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-semibold px-3 py-1', 'Perlu penawaran'));
             }
@@ -211,7 +232,6 @@
             else perBaris.set(r, (perBaris.get(r) || []).concat(pesan));
         });
         setGalatUmum(umum.join(' '));
-        // Galat "layanan sama, benefit berbeda" juga ditulis di baris yang bersangkutan agar terlihat.
         if (umum.length) {
             rows.filter(r => rows.filter(x => idLayanan(x) === idLayanan(r)).length > 1)
                 .forEach(r => perBaris.set(r, (perBaris.get(r) || []).concat(umum)));
@@ -231,9 +251,12 @@
     /* ---------- Baris layanan ---------- */
 
     function sync(jeda) {
+        // Perbarui pilihan agar layanan yang dipakai baris lain tidak bisa dipilih.
+        perbaruiPilihanLayanan();
+
         baris().forEach(r => {
             const j = q(r, '[data-jumlah]');
-            j.readOnly = kategori(r) === 'Wedding';          // paket Wedding selalu 1
+            j.readOnly = kategori(r) === 'Wedding';
             if (j.readOnly) j.value = 1;
             hitungHuruf(q(r, '[data-request]'));
             isiBenefit(r);
@@ -255,7 +278,6 @@
         if (e.target.matches('[data-request]')) hitungHuruf(e.target);
     });
     rowsEl.addEventListener('keydown', e => {
-        // Enter pada kolom benefit menambah poin baru, bukan mengirim form.
         if (e.key !== 'Enter' || !e.target.matches('[data-poin]')) return;
         e.preventDefault();
         tambahBenefit(e.target.closest('[data-row]'), e.target.closest('li'));

@@ -81,7 +81,7 @@ class StorePemesananRequest extends FormRequest
 
         return [
             'items' => 'required|array|min:1|max:10',
-            'items.*.layanan_id' => ['required', Rule::exists('layanan', 'id')->where('aktif', true)],
+            'items.*.layanan_id' => ['required', 'distinct', Rule::exists('layanan', 'id')->where('aktif', true)],
             'items.*.jumlah' => 'required|integer|min:1|max:100000',
             'items.*.custom_request' => 'nullable|string|max:1000',
             'items.*.custom_benefits' => ['nullable', 'array', 'max:' . Layanan::MAKS_BENEFIT, $panjangPoin],
@@ -95,6 +95,7 @@ class StorePemesananRequest extends FormRequest
             'items.max' => 'Terlalu banyak baris layanan. Gabungkan baris yang sama.',
             'items.*.layanan_id.required' => 'Silakan pilih layanan pada setiap baris, atau hapus baris yang kosong.',
             'items.*.layanan_id.exists' => 'Layanan yang dipilih sudah tidak tersedia.',
+            'items.*.layanan_id.distinct' => 'Layanan yang sama tidak boleh dipilih lebih dari satu kali.',
             'items.*.jumlah.required' => 'Jumlah wajib diisi pada setiap layanan.',
             'items.*.jumlah.min' => 'Jumlah minimal 1.',
             'items.*.jumlah.max' => 'Jumlah maksimal 100.000.',
