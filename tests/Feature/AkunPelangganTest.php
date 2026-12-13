@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 /**
- * Alur pelanggan: klik "Pesan" -> login/daftar -> kembali ke form pemesanan -> halaman Akun Saya.
- * Pemesanan dan akun wajib login guard 'pelanggan'; Cek Pesanan dan katalog tetap publik.
+- Alur pelanggan: klik "Pesan" -> login/daftar -> kembali ke form pemesanan -> halaman Akun Saya.
+- Pemesanan dan akun wajib login guard 'pelanggan'; Cek Pesanan dan katalog tetap publik.
  */
 class AkunPelangganTest extends TestCase
 {
@@ -249,7 +249,10 @@ class AkunPelangganTest extends TestCase
 
     public function test_menu_header_menampilkan_akun_saya_hanya_untuk_pelanggan_login(): void
     {
-        $this->get('/katalog')->assertOk()->assertDontSee(route('akun'), false);
+        $tamuHtml = $this->get('/katalog')->assertOk()->getContent();
+        preg_match('/<header\b[^>]*>.*?<\/header>/is', $tamuHtml, $headerMatch);
+        $headerTamu = $headerMatch[0] ?? $tamuHtml;
+        $this->assertStringNotContainsString(route('akun'), $headerTamu);
 
         $this->actingAs($this->pelanggan(), 'pelanggan')->get('/katalog')->assertOk()->assertSee(route('akun'), false);
     }

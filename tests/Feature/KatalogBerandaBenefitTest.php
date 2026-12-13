@@ -7,8 +7,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Katalog publik dan beranda: benefit layanan, fleksibilitas harga (tetap / mulai dari + catatan), tombol "Pesan Sekarang",
- * dan tautan konsultasi WhatsApp yang menyertakan nama paket. Layanan lama (tanpa benefit dan catatan) harus tetap tampil aman.
+ * Katalog publik dan beranda: benefit layanan, fleksibilitas harga (tetap / mulai dari + catatan),
+ * tombol "Pesan Sekarang", dan alur "Request Layanan" ke #diskusi-pesanan.
+ * Layanan lama (tanpa benefit dan catatan) harus tetap tampil aman.
  */
 class KatalogBerandaBenefitTest extends TestCase
 {
@@ -23,7 +24,6 @@ class KatalogBerandaBenefitTest extends TestCase
 
     public function test_katalog_menampilkan_benefit_label_harga_catatan_dan_tombol_aksi(): void
     {
-        config(['ikes.wa_number' => '6281234500000']);
         $l = $this->layanan([
             'nama' => 'Wedding Royal', 'satuan' => '/ acara', 'tipe_harga' => 'mulai_dari',
             'catatan_harga' => 'Bisa disesuaikan jumlah tamu & dekorasi',
@@ -40,11 +40,10 @@ class KatalogBerandaBenefitTest extends TestCase
             // Tombol Pesan Sekarang tetap menuju rute pemesanan dengan paket terpilih.
             ->assertSee('Pesan Sekarang')
             ->assertSee(route('pemesanan.create', ['layanan' => $l->id]), false)
-            // Tombol konsultasi: WhatsApp owner + nama paket (sudah di-URL-encode) + ajakan menyesuaikan harga.
-            ->assertSee('Konsultasi &amp; Sesuaikan Harga', false)
-            ->assertSee('https://wa.me/6281234500000?text=', false)
-            ->assertSee(rawurlencode('Wedding Royal'), false)
-            ->assertSee(rawurlencode('penyesuaian harganya'), false);
+            // Blok Request Layanan mengarah ke diskusi pesanan di aplikasi.
+            ->assertSee('data-request-layanan', false)
+            ->assertSee('Request Layanan')
+            ->assertSee(route('akun') . '#diskusi-pesanan', false);
     }
 
     public function test_layanan_harga_tetap_tanpa_benefit_dan_catatan_tampil_aman(): void
@@ -62,9 +61,8 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertDontSee('data-catatan-harga', false)
             ->assertSee('Pesan Sekarang')
             ->assertSee(route('pemesanan.create', ['layanan' => $l->id]), false)
-            ->assertSee('Konsultasi Paket')
-            ->assertSee(rawurlencode('Nasi Box Premium'), false)
-            ->assertDontSee(rawurlencode('penyesuaian harganya'), false);                // pesan harga tetap tidak menawarkan penyesuaian
+            ->assertSee('Request Layanan')
+            ->assertDontSee('Konsultasi via WhatsApp');
     }
 
     public function test_catatan_harga_kosong_atau_hanya_spasi_tidak_dirender(): void
@@ -141,7 +139,7 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertDontSee('<i>miring</i>', false)
             ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
             ->assertSee('Poin &lt;i&gt;miring&lt;/i&gt;', false)
-            ->assertSee(rawurlencode('<b>Tebal</b>'), false);                           // di tautan WhatsApp nama juga ter-encode
+            ->assertSee('Paket &lt;b&gt;Tebal&lt;/b&gt;', false);
     }
 
     public function test_filter_kategori_dan_pencarian_tetap_ada_dan_benefit_ikut_dicari(): void
@@ -168,20 +166,19 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertDontSee('Catatan Tersembunyi');
     }
 
-    public function test_katalog_memuat_ajakan_konsultasi_umum_ke_whatsapp(): void
+    public function test_katalog_memuat_ajakan_request_layanan_ke_diskusi_pesanan(): void
     {
-        config(['ikes.wa_number' => '6281234500000']);
-
-        // Tanpa layanan sekalipun, ajakan konsultasi tetap ada.
+        // Tanpa layanan sekalipun, ajakan Request Layanan tetap ada dan mengarah ke #diskusi-pesanan.
         $this->get('/katalog')->assertOk()
-            ->assertSee('data-konsultasi-umum', false)
-            ->assertSee('Konsultasi via WhatsApp')
-            ->assertSee('https://wa.me/6281234500000?text=', false);
+            ->assertSee('data-request-layanan', false)
+            ->assertSee('Request Layanan')
+            ->assertSee(route('akun') . '#diskusi-pesanan', false)
+            ->assertDontSee('data-konsultasi-umum', false)
+            ->assertDontSee('Konsultasi via WhatsApp');
     }
 
     public function test_beranda_menampilkan_benefit_fleksibilitas_harga_dan_tombol_aksi_pada_unggulan(): void
     {
-        config(['ikes.wa_number' => '6281234500000']);
         $u = $this->layanan([
             'nama' => 'Unggulan Emas', 'unggulan' => true, 'urutan' => 1, 'satuan' => '/ acara',
             'tipe_harga' => 'mulai_dari', 'catatan_harga' => 'Menyesuaikan jumlah undangan',
@@ -195,8 +192,7 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertSee('Harga bisa disesuaikan')
             ->assertSee('Menyesuaikan jumlah undangan')
             ->assertSee(route('pemesanan.create', ['layanan' => $u->id]), false)
-            ->assertSee('https://wa.me/6281234500000?text=', false)
-            ->assertSee(rawurlencode('Unggulan Emas'), false)
+            ->assertSee('Request Layanan')
             ->assertDontSee('Paket Biasa')
             ->assertDontSee('Benefit Non Unggulan')
             ->assertDontSee(route('pemesanan.create', ['layanan' => $biasa->id]), false);
@@ -212,7 +208,7 @@ class KatalogBerandaBenefitTest extends TestCase
             ->assertSee('Harga tetap')
             ->assertDontSee('data-benefit', false)
             ->assertDontSee('data-catatan-harga', false)
-            ->assertSee('Konsultasi Paket');
+            ->assertSee('Request Layanan');
     }
 
     public function test_tombol_pesan_sekarang_di_hero_beranda_tetap_menuju_rute_pemesanan(): void

@@ -11,10 +11,21 @@
     $catatanHarga = trim((string) $p->catatan_harga);
     $lencana = $p->lencana;
 
-    $pesanKonsultasi = $fleksibel
-        ? "Halo Ike's Gallery, saya ingin konsultasi paket \"{$p->nama}\" dan penyesuaian harganya sesuai kebutuhan acara saya."
-        : "Halo Ike's Gallery, saya ingin konsultasi mengenai paket \"{$p->nama}\".";
-    $urlKonsultasi = app(\App\Services\WhatsAppService::class)->urlChatOwner($pesanKonsultasi);
+    $pelanggan = Auth::guard('pelanggan')->user();
+    $pesananDiskusi = null;
+
+    if ($pelanggan) {
+        $pesananDiskusi = \App\Models\Pemesanan::query()
+            ->where('pelanggan_id', $pelanggan->id)
+            ->latest('id')
+            ->first();
+    }
+
+    $urlRequestLayanan = match (true) {
+        $pelanggan && $pesananDiskusi => route('pemesanan.status', $pesananDiskusi) . '#diskusi-pesanan',
+        $pelanggan => route('pemesanan.create', ['layanan' => $p->id]),
+        default => route('akun') . '#diskusi-pesanan',
+    };
 @endphp
 {{-- Semua kartu polos; warna dan animasi hanya pada kartu yang diklik (gaya .paket-kartu di public/css/ikes.css). --}}
 <article class="paket-kartu h-full rounded-2xl overflow-hidden flex flex-col">
@@ -89,8 +100,8 @@
                 Pesan Sekarang
                 <span aria-hidden="true" class="paket-panah place-items-center w-6 h-6 rounded-full bg-gold text-burgundy-dark">↗</span>
             </a>
-            <a data-aksi="konsultasi" href="{{ $urlKonsultasi }}" target="_blank" rel="noopener" class="paket-tombol flex items-center justify-center gap-3 text-center text-sm font-semibold px-4 py-3 rounded-full">
-                {{ $fleksibel ? 'Konsultasi & Sesuaikan Harga' : 'Konsultasi Paket' }}
+            <a data-aksi="request-layanan" href="{{ $urlRequestLayanan }}" class="paket-tombol flex items-center justify-center gap-3 text-center text-sm font-semibold px-4 py-3 rounded-full">
+                Request Layanan
                 <span aria-hidden="true" class="paket-panah shrink-0 place-items-center w-6 h-6 rounded-full bg-gold text-burgundy-dark">↗</span>
             </a>
             <a data-aksi="detail" href="{{ route('layanan.detail', $p) }}" class="paket-tombol flex items-center justify-center gap-3 text-sm font-semibold px-4 py-3 rounded-full">
@@ -107,10 +118,23 @@
 document.addEventListener('click', function (e) {
     const dipilih = e.target.closest('.paket-kartu');
     document.querySelectorAll('.paket-kartu').forEach(k => k.classList.toggle('dipilih', k === dipilih));
+
     const tombol = e.target.closest('.paket-tombol');
-    document.querySelectorAll('.paket-tombol').forEach(t => t.classList.toggle('diklik', t === tombol));
+    document.querySelectorAll('.paket-tombol').forEach(t => {
+        t.classList.toggle('diklik', t === tombol);
+        if (t !== tombol && typeof t.blur === 'function') {
+            t.blur();
+        }
+    });
 });
 // Saat kembali lewat tombol Back, halaman tampil polos lagi.
-window.addEventListener('pageshow', () => document.querySelectorAll('.dipilih, .diklik').forEach(x => x.classList.remove('dipilih', 'diklik')));
+window.addEventListener('pageshow', () => {
+    document.querySelectorAll('.dipilih, .diklik').forEach(x => x.classList.remove('dipilih', 'diklik'));
+    document.querySelectorAll('.paket-tombol').forEach(t => {
+        if (typeof t.blur === 'function') {
+            t.blur();
+        }
+    });
+});
 </script>
 @endonce

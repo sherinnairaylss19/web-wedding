@@ -14,15 +14,46 @@ class PelangganAuthController extends Controller
     private const TUJUAN = 'pelanggan.intended';
 
     /**
-     * Tujuan setelah masuk / daftar: halaman yang tadi dituju (mis. /pemesanan?layanan=3), atau halaman Akun Saya.
-     * Hanya URL di domain ini yang diterima, supaya tidak bisa dipakai sebagai open redirect.
+     * Tujuan setelah masuk / daftar: halaman yang tadi dituju (mis. /pemesanan?layanan=3 atau /akun#diskusi-pesanan),
+     * atau halaman Akun Saya. Hanya URL di domain ini atau path relatif lokal yang diterima (anti open redirect).
      */
     private function tujuan(Request $request): string
     {
-        $url = (string) $request->session()->pull(self::TUJUAN, '');
-        $host = $url !== '' ? parse_url($url, PHP_URL_HOST) : null;
+        $url = trim((string) $request->session()->pull(self::TUJUAN, ''));
+        if ($url === '') {
+            return route('akun');
+        }
 
-        return ($host !== null && $host === $request->getHost()) ? $url : route('akun');
+        // Jika path relatif lokal (diawali satu slash '/')
+        if (str_starts_with($url, '/') && ! str_starts_with($url, '//')) {
+            return $this->bersihkanFragment($url);
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+        if ($host !== null && strtolower($host) === strtolower($request->getHost())) {
+            return $this->bersihkanFragment($url);
+        }
+
+        return route('akun');
+    }
+
+    /** Pastikan bagian #fragment hanya berisi karakter anchor yang aman (huruf, angka, tanda hubung, underscore). */
+    private function bersihkanFragment(string $url): string
+    {
+        $parts = parse_url($url);
+        if (! is_array($parts)) {
+            return route('akun');
+        }
+
+        $path = $parts['path'] ?? '/';
+        $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
+        $fragment = '';
+
+        if (isset($parts['fragment']) && preg_match('/^[A-Za-z0-9\-_]+$/', $parts['fragment']) === 1) {
+            $fragment = '#' . $parts['fragment'];
+        }
+
+        return $path . $query . $fragment;
     }
 
     public function showLogin()
