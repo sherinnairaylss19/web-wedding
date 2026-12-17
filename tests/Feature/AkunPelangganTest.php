@@ -117,17 +117,22 @@ class AkunPelangganTest extends TestCase
         $this->assertMatchesRegularExpression('/<option value="' . $l->id . '"[^>]*\sselected\b/', $res->getContent());
     }
 
-    public function test_alur_daftar_langsung_kembali_ke_form_pemesanan(): void
+    public function test_alur_daftar_lalu_login_kembali_ke_form_pemesanan(): void
     {
         $l = $this->layanan();
         $this->get('/pemesanan?layanan=' . $l->id);
 
+        // Pendaftar tidak otomatis login (anti enumerasi email): ia diarahkan ke halaman verifikasi, tujuan awal tetap tersimpan.
         $this->post('/daftar', [
             'nama' => 'Sari Dewi', 'email' => 'sari@ikes.test', 'no_hp' => '0813-1111-2222',
             'password' => 'rahasia123', 'password_confirmation' => 'rahasia123',
-        ])->assertRedirect($this->tujuan($l));
+        ])->assertRedirect(route('pelanggan.verifikasi.notice'));
 
+        $this->assertGuest('pelanggan');
         $this->assertDatabaseHas('pelanggans', ['email' => 'sari@ikes.test', 'no_hp' => '0813-1111-2222']);
+
+        // (Wajib verifikasi dimatikan di phpunit.xml; alur dengan verifikasi diuji di PelangganVerifikasiEmailTest.)
+        $this->post('/masuk', ['email' => 'sari@ikes.test', 'password' => 'rahasia123'])->assertRedirect($this->tujuan($l));
         $this->get($this->tujuan($l))->assertOk()->assertSee('Sari Dewi');
     }
 

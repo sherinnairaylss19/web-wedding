@@ -96,7 +96,7 @@
             </div>
             <template id="tplRow">@include('client._baris-layanan', ['i' => '__I__', 'it' => [], 'layanan' => $layanan])</template>
             <button type="button" id="addRow" class="mt-3 text-sm font-medium text-burgundy hover:text-gold-dark transition">＋ Tambah layanan lain</button>
-            <p class="text-[11px] text-charcoal/50 mt-2">Maksimal {{ $maksLayanan }} layanan berbeda dalam satu pemesanan. Paket Wedding dipesan per paket (jumlah 1). Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan. Benefit boleh diubah dan harga menyesuaikan otomatis menurut katalog; item di luar katalog perlu penawaran harga dari admin.</p>
+            <p class="text-[11px] text-charcoal/50 mt-2">Maksimal {{ $maksLayanan }} layanan berbeda dalam satu pemesanan. Hanya boleh 1 paket Wedding per pemesanan (jumlah 1). Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan. Benefit boleh diubah dan harga menyesuaikan otomatis menurut katalog; item di luar katalog perlu penawaran harga dari admin.</p>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-5">

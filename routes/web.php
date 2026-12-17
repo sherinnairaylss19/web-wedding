@@ -12,7 +12,10 @@ use App\Http\Controllers\PetaController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\TestimoniController;
 use App\Http\Controllers\PelangganAuthController;
+use App\Http\Controllers\PelangganPasswordController;
+use App\Http\Controllers\PelangganVerifikasiController;
 use App\Http\Middleware\PelangganAuth;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 /* ---------- Publik (tanpa login) ---------- */
@@ -84,6 +87,19 @@ Route::get('/daftar', [PelangganAuthController::class, 'showRegister'])->name('p
 Route::post('/daftar', [PelangganAuthController::class, 'register'])->middleware('throttle:10,1')->name('pelanggan.register.submit');
 Route::post('/keluar', [PelangganAuthController::class, 'logout'])->name('pelanggan.logout');
 
+// Lupa & reset password pelanggan (broker 'pelanggans'). Pembatas IP di sini hanyalah lapisan kasar; pembatas utamanya per email + IP
+// ada di controller (App\Services\BatasPercobaanAuth).
+Route::get('/lupa-password', [PelangganPasswordController::class, 'showLupa'])->name('pelanggan.password.request');
+Route::post('/lupa-password', [PelangganPasswordController::class, 'kirimLink'])->middleware('throttle:10,1')->name('pelanggan.password.email');
+Route::get('/atur-ulang-password/{token}', [PelangganPasswordController::class, 'showReset'])->name('pelanggan.password.reset');
+Route::post('/atur-ulang-password', [PelangganPasswordController::class, 'reset'])->middleware('throttle:10,1')->name('pelanggan.password.update');
+
+// Verifikasi email akun baru. Tautan verifikasi bertanda tangan + berbatas waktu; dibuka tanpa login (pendaftar belum login).
+Route::get('/verifikasi-email', [PelangganVerifikasiController::class, 'notice'])->name('pelanggan.verifikasi.notice');
+Route::get('/verifikasi-email/{id}/{hash}', [PelangganVerifikasiController::class, 'verify'])->whereNumber('id')
+    ->middleware(['signed', 'throttle:10,1'])->name('pelanggan.verifikasi.verify');
+Route::post('/verifikasi-email/kirim-ulang', [PelangganVerifikasiController::class, 'kirimUlang'])->middleware('throttle:10,1')->name('pelanggan.verifikasi.resend');
+
 // Tombol "Kirim Testimoni" mengarah ke sini: belum login -> ke /masuk, sudah login -> kembali ke /testimoni dengan form terbuka
 Route::get('/testimoni/kirim', fn () => redirect()->route('testimoni')->with('buka_form', true))
     ->middleware(PelangganAuth::class)
@@ -94,13 +110,19 @@ Route::prefix('admin')->name('admin.')->group(function () {
     // Belum login -> halaman login. Sudah login -> otomatis ke dashboard (redirectUsersTo di bootstrap/app.php)
     Route::middleware('guest')->group(function () {
         Route::get('login', [Admin\AuthController::class, 'showLogin'])->name('login');
+        // Lapisan 1: throttle IP kasar. Lapisan 2: batas percobaan gagal per email + IP di AuthController (BatasPercobaanAdmin).
         Route::post('login', [Admin\AuthController::class, 'login'])->name('login.attempt')->middleware('throttle:10,1');
     });
 
     // Sudah login -> panel admin. Belum login -> dilempar ke admin.login (redirectGuestsTo)
-    Route::middleware('auth')->group(function () {
+    // AuthenticateSession: sesi lain milik admin yang sama berakhir otomatis setelah password diganti (Auth::logoutOtherDevices).
+    Route::middleware(['auth', AuthenticateSession::class])->group(function () {
         Route::post('logout', [Admin\AuthController::class, 'logout'])->name('logout');
         Route::get('/', [Admin\DashboardController::class, 'index'])->name('dashboard');
+
+        // Ganti password admin (T-1): wajib password lama; kegagalan berulang dikunci per email + IP di PasswordController.
+        Route::get('password', [Admin\PasswordController::class, 'edit'])->name('password.edit');
+        Route::put('password', [Admin\PasswordController::class, 'update'])->middleware('throttle:10,1')->name('password.update');
 
         // Pusat notifikasi admin (5E): kotak masuk bersama (pesanan baru, bukti bayar, diskusi, reschedule, pembatalan). Hanya admin login.
         Route::get('notifikasi', [Admin\NotifikasiController::class, 'index'])->name('notifikasi.index');

@@ -13,7 +13,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * Validasi form pemesanan publik. Aturan yang hanya bergantung pada input (format, jendela tanggal H-30..H-90,
- * maksimal 2 layanan berbeda) ada di sini. Aturan yang bergantung pada data (kuota per tanggal, 1 user = 1 pemesanan
+ * maksimal 2 layanan berbeda, maksimal 1 paket Wedding) ada di sini. Aturan yang bergantung pada data (kuota per tanggal, 1 user = 1 pemesanan
  * aktif) dicek di dalam transaksi penyimpanan, lihat AturanPemesananService.
  *
  * Catatan umum pemesanan (field "catatan") tidak lagi diterima: permintaan khusus ditulis per layanan lewat
@@ -160,6 +160,8 @@ class StorePemesananRequest extends FormRequest
                 $ids = collect($items)->pluck('layanan_id')->filter()->unique();
                 if ($ids->count() > $aturan->maksLayanan()) {
                     $v->errors()->add('items', 'Maksimal ' . $aturan->maksLayanan() . ' layanan berbeda dalam satu pemesanan.');
+                } elseif ($pesan = $aturan->pesanJikaWeddingGanda($ids)) {
+                    $v->errors()->add('items', $pesan);
                 }
             }
         }];

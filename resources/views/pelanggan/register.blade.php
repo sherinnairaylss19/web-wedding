@@ -35,6 +35,7 @@
                 <label class="lbl" for="password_confirmation">Ulangi Password</label>
                 <input id="password_confirmation" type="password" name="password_confirmation" required class="inp">
             </div>
+            <p class="text-[11px] text-charcoal/50">Kami akan mengirim tautan verifikasi ke email Anda. Akun dapat dipakai setelah email diverifikasi.</p>
             <button class="btn btn-p w-full py-3">Daftar</button>
         </form>
 

@@ -24,6 +24,7 @@
             @endforeach
         </nav>
         <div class="p-4 border-t border-white/10 text-sm space-y-1">
+            <a href="{{ route('admin.password.edit') }}" class="block px-4 py-2 rounded-lg {{ request()->routeIs('admin.password.*') ? 'bg-gold text-burgundy-dark font-semibold' : 'text-white/80 hover:bg-white/10' }}">🔑 Ganti Password</a>
             <a href="{{ route('beranda') }}" target="_blank" class="block px-4 py-2 rounded-lg text-white/80 hover:bg-white/10">🌐 Lihat Website</a>
             <form method="POST" action="{{ route('admin.logout') }}">@csrf<button class="w-full text-left px-4 py-2 rounded-lg text-white/80 hover:bg-white/10">🚪 Keluar</button></form>
         </div>

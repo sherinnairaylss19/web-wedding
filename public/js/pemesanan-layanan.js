@@ -20,25 +20,22 @@
     const kategori = r => { const s = q(r, '[data-layanan]'); return s.value ? s.selectedOptions[0].dataset.kategori : null; };
     const hitungHuruf = ta => { q(ta.closest('[data-row]'), '[data-hitung]').textContent = ta.value.length; };
 
-    // Nonaktifkan layanan yang sudah dipilih pada baris lainnya.
+    const weddingDiBarisLain = r => baris().some(x => x !== r && kategori(x) === 'Wedding');
+
+    // Alasan layanan tidak boleh dipilih di baris r ('' = boleh). Pilihan aktif baris itu sendiri selalu boleh.
+    function alasanTerkunci(r, id, kat) {
+        if (!id || id === idLayanan(r)) return '';
+        if (baris().some(x => x !== r && idLayanan(x) === id)) return 'Sudah dipilih';
+        return kat === 'Wedding' && weddingDiBarisLain(r) ? 'Kategori Wedding sudah dipilih' : '';
+    }
+
+    // Nonaktifkan layanan yang sudah dipilih di baris lain, dan paket Wedding lain bila sudah ada satu.
     function perbaruiPilihanLayanan() {
-        const semuaBaris = baris();
-
-        semuaBaris.forEach(r => {
-            const select = q(r, '[data-layanan]');
-            const dipakai = new Set(
-                semuaBaris
-                    .filter(x => x !== r)
-                    .map(idLayanan)
-                    .filter(Boolean)
-            );
-
-            Array.from(select.options).forEach(option => {
-                if (!option.value) return;
-
-                // Pilihan aktif pada baris sendiri tetap bisa dipertahankan.
-                option.disabled = dipakai.has(option.value) && option.value !== select.value;
+        baris().forEach(r => {
+            Array.from(q(r, '[data-layanan]').options).forEach(option => {
+                option.disabled = !!alasanTerkunci(r, option.value, option.dataset.kategori);
             });
+            q(r, '[data-info-wedding]').hidden = kategori(r) === 'Wedding' || !weddingDiBarisLain(r);
         });
     }
 
@@ -479,7 +476,9 @@
         q(katalog, '[data-katalog-tujuan]').textContent = 'Pilihan akan mengisi layanan ke-' + (baris().indexOf(tujuan) + 1)
             + (id ? ' (saat ini ' + nama + '). Benefit yang sudah Anda ubah ikut diganti.' : '.');
         katalog.querySelectorAll('[data-pilih-paket]').forEach(b => {
-            b.textContent = b.dataset.pilihPaket === id ? 'Sedang Dipilih ✓' : 'Pilih Paket Ini';
+            const paket = b.dataset.pilihPaket, alasan = alasanTerkunci(tujuan, paket, b.closest('[data-kartu]').dataset.kategori);
+            b.disabled = !!alasan;
+            b.textContent = alasan || (paket === id ? 'Sedang Dipilih ✓' : 'Pilih Paket Ini');
         });
         saring('Semua');
         document.documentElement.classList.add('overflow-hidden');
@@ -494,7 +493,7 @@
         const filter = e.target.closest('[data-filter]');
         if (filter) return saring(filter.dataset.filter);
         const pilih = e.target.closest('[data-pilih-paket]');
-        if (!pilih) return;
+        if (!pilih || pilih.disabled) return;
         const select = q(tujuan, '[data-layanan]');
         katalog.close();
         // Paket yang sama tidak memicu change, agar jumlah dan benefit yang sudah diisi tidak direset.

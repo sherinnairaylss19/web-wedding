@@ -23,6 +23,7 @@
         <input type="number" min="1" max="100000" name="items[{{ $i }}][jumlah]" value="{{ $it['jumlah'] ?? 1 }}" aria-label="Jumlah" class="inp sm:w-28 {{ $err('jumlah') ? 'border-red-500' : '' }}" data-jumlah>
         <button type="button" class="text-charcoal/40 hover:text-red-600 text-2xl leading-none px-2 self-end sm:self-auto" aria-label="Hapus baris layanan" data-hapus-baris>×</button>
     </div>
+    <p class="text-[11px] text-charcoal/50" data-info-wedding hidden>Paket Wedding sudah dipilih di baris lain. Baris ini hanya bisa diisi layanan Catering.</p>
 
     <div class="rounded-xl border border-gold/30 bg-white/80 p-3" data-benefit hidden>
         <div class="flex items-center justify-between gap-3 mb-2">

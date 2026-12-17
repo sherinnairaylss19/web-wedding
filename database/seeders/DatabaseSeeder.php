@@ -4,13 +4,14 @@ namespace Database\Seeders;
 
 use App\Models\{Admin, Klien, Layanan, Pemesanan, Testimoni};
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // firstOrCreate: menjalankan seeder ulang tidak menimpa password admin yang sudah ada.
-        Admin::firstOrCreate(['email' => config('ikes.admin_email')], ['nama' => "Owner Ike's Gallery", 'password' => 'admin123']);
+        $this->buatAdmin();
 
         $data = [
             ['Wedding', 'Wedding Rias + Dekor', 12500000, '', null, 'Rias pengantin, busana akad & resepsi, serta dekorasi pelaminan elegan.', 'photo-1465495976277-4387d4b0b4c6'],
@@ -50,5 +51,53 @@ class DatabaseSeeder extends Seeder
             Testimoni::firstOrCreate(['pemesanan_id' => $p->id], ['rating' => $rating, 'isi' => $isi, 'status_tampil' => 'Tampil']);
         }
         $this->call([BenefitLayananSeeder::class, ItemTambahanSeeder::class]);
+    }
+
+    /**
+     * Akun admin awal (temuan T-1). Password TIDAK di-hard-code: dibaca dari IKES_ADMIN_PASSWORD (config ikes.admin.password_awal,
+     * minimal ikes.admin.password_min karakter) atau, bila kosong/terlalu pendek, dibuat acak dan ditampilkan SEKALI di terminal.
+     * Akun yang sudah ada tidak disentuh, jadi menjalankan seeder ulang tidak menimpa password admin.
+     */
+    private function buatAdmin(): void
+    {
+        $email = config('ikes.admin_email');
+        $admin = Admin::firstOrNew(['email' => $email]);
+
+        if ($admin->exists) {
+            // Basis data yang dibuat sebelum perbaikan ini mungkin masih memakai password bawaan lama.
+            if (rescue(fn () => Hash::check('admin123', (string) $admin->password), false, report: false)) {
+                $this->command?->error("PERINGATAN: password admin {$email} masih 'admin123'. Segera ganti lewat panel admin > Ganti Password.");
+            }
+
+            return;
+        }
+
+        [$password, $acak] = $this->passwordAwalAdmin();
+        // Hash::make eksplisit; cast 'hashed' pada model Admin tidak meng-hash ulang nilai yang sudah berupa hash.
+        $admin->fill(['nama' => "Owner Ike's Gallery", 'password' => Hash::make($password)])->save();
+
+        if ($acak) {
+            $this->command?->warn("Akun admin dibuat: {$email}");
+            $this->command?->warn("Password awal admin (hanya ditampilkan sekali, simpan sekarang): {$password}");
+        } else {
+            $this->command?->info("Akun admin dibuat: {$email} (password dari IKES_ADMIN_PASSWORD; kosongkan variabel itu di .env).");
+        }
+        $this->command?->line('Setelah masuk, ganti password lewat panel admin > Ganti Password.');
+    }
+
+    /** @return array{0: string, 1: bool} [password, apakah dibuat acak] */
+    private function passwordAwalAdmin(): array
+    {
+        $min = (int) config('ikes.admin.password_min', 12);
+        $dariEnv = trim((string) config('ikes.admin.password_awal', ''));
+
+        if ($dariEnv !== '') {
+            if (mb_strlen($dariEnv) >= $min) {
+                return [$dariEnv, false];
+            }
+            $this->command?->warn("IKES_ADMIN_PASSWORD diabaikan karena kurang dari {$min} karakter; memakai password acak.");
+        }
+
+        return [Str::password(20, symbols: false), true];
     }
 }

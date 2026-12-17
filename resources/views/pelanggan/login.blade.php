@@ -20,7 +20,10 @@
                 @error('email')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
             </div>
             <div>
-                <label class="lbl" for="password">Password</label>
+                <div class="flex items-center justify-between">
+                    <label class="lbl" for="password">Password</label>
+                    <a href="{{ route('pelanggan.password.request') }}" class="text-xs text-burgundy hover:underline">Lupa password?</a>
+                </div>
                 <input id="password" type="password" name="password" required class="inp">
                 @error('password')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
             </div>

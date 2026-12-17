@@ -49,7 +49,7 @@
                         @endif
 
                         <div class="mt-auto pt-4">
-                            <button type="button" class="btn btn-p w-full border border-gold/50" data-pilih-paket="{{ $l->id }}">Pilih Paket Ini</button>
+                            <button type="button" class="btn btn-p w-full border border-gold/50 disabled:opacity-40 disabled:cursor-not-allowed" data-pilih-paket="{{ $l->id }}">Pilih Paket Ini</button>
                         </div>
                     </article>
                 </li>

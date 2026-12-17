@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{KapasitasTanggal, Pemesanan};
+use App\Models\{KapasitasTanggal, Layanan, Pemesanan};
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
  *    apa pun zona waktu aplikasi;
  *  - kuota: maksimal 3 pemesanan per tanggal acara (pesanan Dibatalkan tidak menempati kuota). Admin dapat menetapkan kapasitas khusus
  *    untuk tanggal tertentu (tabel kapasitas_tanggal, App\Services\KapasitasTanggalService); tanggal tanpa pengecualian memakai angka bawaan;
- *  - maksimal 2 layanan berbeda per pemesanan;
+ *  - maksimal 2 layanan berbeda per pemesanan, dan paling banyak 1 di antaranya paket Wedding;
  *  - 1 akun pelanggan = 1 pemesanan aktif (Menunggu Konfirmasi / Dikonfirmasi) pada satu waktu.
  *
  * Aturan yang bergantung pada data (kuota, 1 user = 1 pemesanan aktif) harus dipanggil di dalam DB::transaction yang
@@ -92,6 +92,21 @@ class AturanPemesananService
         })->all();
     }
     public function maksLayanan(): int { return (int) config('ikes.pemesanan.maks_layanan'); }
+
+    /**
+     * Pesan galat bila pilihan memuat lebih dari satu paket Wedding berbeda; null bila aman. Kategori selalu dibaca dari database.
+     *
+     * @param iterable<mixed> $layananIds
+     */
+    public function pesanJikaWeddingGanda(iterable $layananIds): ?string
+    {
+        $ids = collect($layananIds)->filter(fn ($id) => is_numeric($id))->unique();
+        $wedding = Layanan::query()->whereIn('id', $ids)->where('kategori', 'Wedding')->orderBy('id')->pluck('nama');
+
+        return $wedding->count() > 1
+            ? 'Satu pemesanan hanya boleh berisi 1 paket Wedding (Anda memilih: ' . $wedding->implode(', ') . '). Sisakan satu paket Wedding; baris lainnya hanya untuk Catering.'
+            : null;
+    }
 
     /** Lama soft-lock slot tanggal (jam) sejak pesanan dibuat; 0 = soft-lock nonaktif. */
     public function softLockJam(): int { return max(0, (int) config('ikes.pemesanan.soft_lock_jam')); }

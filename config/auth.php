@@ -110,6 +110,15 @@ return [
             'expire' => 60,
             'throttle' => 60,
         ],
+
+        // Broker khusus akun pelanggan: provider 'pelanggans' dan tabel token sendiri (bukan password_reset_tokens milik admin),
+        // agar token reset pelanggan dan admin dengan email yang sama tidak saling menimpa.
+        'pelanggans' => [
+            'provider' => 'pelanggans',
+            'table' => env('AUTH_PELANGGAN_RESET_TOKEN_TABLE', 'pelanggan_password_reset_tokens'),
+            'expire' => 60,
+            'throttle' => 60,
+        ],
     ],
 
     /*

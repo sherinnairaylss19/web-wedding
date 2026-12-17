@@ -17,6 +17,23 @@ return [
     // yaitu kontak publik usaha. Atur lewat .env: IKES_ADMIN_EMAIL.
     'admin_email' => env('IKES_ADMIN_EMAIL') ?: 'ekimaulana102@gmail.com',
 
+    // Keamanan akun admin (temuan T-1).
+    //  - password_awal: password akun admin PERTAMA yang dibuat `php artisan db:seed` (IKES_ADMIN_PASSWORD). Kosong atau kurang dari
+    //    password_min karakter = seeder membuat password acak dan menampilkannya sekali di terminal. Tidak ada nilai bawaan di kode.
+    //    Hapus variabel ini dari .env setelah seeding; password dapat diganti lewat panel admin (menu Ganti Password).
+    //  - password_min: panjang minimal password admin (seeder dan layar ganti password).
+    //  - batas: pembatas percobaan per KOMBINASI email + IP (App\Services\BatasPercobaanAdmin). login = percobaan GAGAL masuk;
+    //    ganti_password = password lama yang salah. 'maks' = jumlah percobaan, 'detik' = lama jendela/penguncian.
+    //    Pembatas IP kasar (throttle di routes/web.php) tetap berlaku sebagai lapisan pertama.
+    'admin' => [
+        'password_awal' => trim((string) env('IKES_ADMIN_PASSWORD', '')),
+        'password_min' => 12,
+        'batas' => [
+            'login' => ['maks' => (int) env('IKES_ADMIN_LOGIN_MAKS', 5), 'detik' => (int) env('IKES_ADMIN_LOGIN_DETIK', 900)],
+            'ganti_password' => ['maks' => 5, 'detik' => 900],
+        ],
+    ],
+
     // Kebijakan pembayaran. Ubah lewat .env (IKES_DP_PERSEN, IKES_PELUNASAN_HARI) tanpa menyentuh kode.
     // DP: persentase total biaya. Pembayaran yang mencapai nilai ini otomatis mengonfirmasi pesanan.
     'dp_persen' => (int) env('IKES_DP_PERSEN', 50),
@@ -90,6 +107,25 @@ return [
     'wa' => [
         'cek_aktif' => (bool) env('IKES_WA_CEK_AKTIF', false),
         'cache_jam' => (int) env('IKES_WA_CACHE_JAM', 24),
+    ],
+
+    // Autentikasi akun pelanggan (login, daftar, lupa/reset password, verifikasi email).
+    //  - wajib_verifikasi: true = akun yang emailnya belum diverifikasi tidak bisa login / memakai area pelanggan.
+    //    Akun lama otomatis dianggap terverifikasi oleh migrasi. Atur lewat .env: IKES_WAJIB_VERIFIKASI.
+    //  - verifikasi_menit: masa berlaku tautan verifikasi email.
+    //  - batas: pembatas percobaan per KOMBINASI email + IP (App\Services\BatasPercobaanAuth). 'maks' = jumlah percobaan,
+    //    'detik' = lama jendela/penguncian. login & reset hanya menghitung percobaan GAGAL; daftar, lupa, kirim_ulang menghitung
+    //    setiap permintaan (mencegah email-bombing ke alamat orang lain). Pembatas IP kasar di routes/web.php tetap berlaku.
+    'auth' => [
+        'wajib_verifikasi' => (bool) env('IKES_WAJIB_VERIFIKASI', true),
+        'verifikasi_menit' => (int) env('IKES_VERIFIKASI_MENIT', 60),
+        'batas' => [
+            'login' => ['maks' => 5, 'detik' => 300],
+            'daftar' => ['maks' => 5, 'detik' => 600],
+            'lupa' => ['maks' => 3, 'detik' => 600],
+            'reset' => ['maks' => 5, 'detik' => 600],
+            'kirim_ulang' => ['maks' => 3, 'detik' => 600],
+        ],
     ],
 
     // Rekening untuk transfer manual (dikonfirmasi lewat WhatsApp Ike's Gallery). Kosong = belum diisi di .env.

@@ -18,6 +18,17 @@ class PelangganAuth
     public function handle(Request $request, Closure $next): Response
     {
         if (Auth::guard('pelanggan')->check()) {
+            // Lapisan kedua di samping blokir saat login: sesi yang sudah ada tetapi emailnya belum terverifikasi (mis. wajib verifikasi
+            // baru dinyalakan) tidak boleh memakai area pelanggan. Akun lama sudah ditandai terverifikasi oleh migrasi.
+            if (config('ikes.auth.wajib_verifikasi') && ! Auth::guard('pelanggan')->user()->hasVerifiedEmail()) {
+                if ($request->expectsJson()) {
+                    return response()->json(['pesan' => 'Email Anda belum diverifikasi.'], 403);
+                }
+
+                return redirect()->route('pelanggan.verifikasi.notice')
+                    ->with('info', 'Verifikasi email Anda terlebih dahulu untuk memakai akun.');
+            }
+
             return $next($request);
         }
 
