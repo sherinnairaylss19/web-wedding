@@ -13,7 +13,8 @@ use Illuminate\Validation\ValidationException;
  *    apa pun zona waktu aplikasi;
  *  - kuota: maksimal 3 pemesanan per tanggal acara (pesanan Dibatalkan tidak menempati kuota). Admin dapat menetapkan kapasitas khusus
  *    untuk tanggal tertentu (tabel kapasitas_tanggal, App\Services\KapasitasTanggalService); tanggal tanpa pengecualian memakai angka bawaan;
- *  - maksimal 2 layanan berbeda per pemesanan, dan paling banyak 1 di antaranya paket Wedding;
+ *  - paling banyak 1 paket Wedding per pemesanan (layanan Catering berbeda boleh sebanyak apa pun; layanan yang sama tidak boleh ganda,
+ *    lihat StorePemesananRequest);
  *  - 1 akun pelanggan = 1 pemesanan aktif (Menunggu Konfirmasi / Dikonfirmasi) pada satu waktu.
  *
  * Aturan yang bergantung pada data (kuota, 1 user = 1 pemesanan aktif) harus dipanggil di dalam DB::transaction yang
@@ -91,8 +92,6 @@ class AturanPemesananService
             return [$t => ['terpakai' => $n, 'maks' => $maks, 'sisa' => max(0, $maks - $n), 'khusus' => $khusus->has($t)]];
         })->all();
     }
-    public function maksLayanan(): int { return (int) config('ikes.pemesanan.maks_layanan'); }
-
     /**
      * Pesan galat bila pilihan memuat lebih dari satu paket Wedding berbeda; null bila aman. Kategori selalu dibaca dari database.
      *
@@ -264,17 +263,6 @@ class AturanPemesananService
         }
 
         return Pemesanan::where('pelanggan_id', $pelangganId)->aktif()->latest('id')->first(['id', 'kode']);
-    }
-
-    /** @param iterable<int|string|null> $layananIds */
-    public function pastikanLayananMaksimal(iterable $layananIds): void
-    {
-        $jumlah = collect($layananIds)->filter()->unique()->count();
-        if ($jumlah > $this->maksLayanan()) {
-            throw ValidationException::withMessages([
-                'items' => 'Maksimal ' . $this->maksLayanan() . ' layanan berbeda dalam satu pemesanan.',
-            ]);
-        }
     }
 
     /**

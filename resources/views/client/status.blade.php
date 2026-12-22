@@ -24,6 +24,9 @@
     $tglMaks = now('Asia/Jakarta')->toDateString();
     // Galat khusus kartu konfirmasi pembayaran (bukan semua galat halaman, agar galat form reschedule tidak ikut tampil di sini).
     $adaGalat = $errors->hasAny(['konfirmasi', 'jenis_pembayaran', 'kanal', 'nominal', 'tanggal_bayar', 'bukti_transfer', 'referensi', 'catatan']);
+    // Galat tombol "Buat VA otomatis" (kunci terpisah dari form konfirmasi manual). Dicetak di kartu VA; bila kartu tidak tampil
+    // (gateway nonaktif atau pesanan tidak lagi bisa dibayar), dicetak sebagai peringatan tersendiri agar tidak hilang diam-diam.
+    $adaGalatVa = $errors->hasAny(['va', 'jenis_va', 'bank_va']);
 
     // Pengajuan reschedule mandiri. $alasanTidakBisaReschedule (dari controller): null = layak, teks = penjelasan belum/tidak bisa.
     $riwayatR = $p->pengajuanReschedule;
@@ -121,6 +124,13 @@
     </div>
     @endif
 
+    @if ($adaGalatVa && ! ($bisaKirim && $vaTersedia))
+    <div role="alert" class="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3">
+        <p class="font-semibold">Virtual Account belum dapat dibuat</p>
+        <p class="mt-0.5">{{ $errors->first('va') ?: ($errors->first('jenis_va') ?: $errors->first('bank_va')) }}</p>
+    </div>
+    @endif
+
     {{-- Checklist kesiapan acara: progress bar dan lini masa tahapan (baca-saja; dikelola tim kami). --}}
     @include('client._lini-masa', ['kesiapan' => $kesiapan])
 
@@ -135,6 +145,22 @@
         </tbody></table></div>
     </div>
     @endif
+
+    {{-- Pembayaran Virtual Account otomatis yang sedang ditinjau tim kami atau sudah dikembalikan (baca-saja; tanpa catatan internal admin).
+         Di luar $bisaKirim agar pelanggan yang sudah membayar tetap mendapat kabar walau pesanan tidak lagi bisa ditagih. --}}
+    @foreach ($vaDitinjau as $vt)
+        @if ($vt->status === \App\Models\TransaksiPembayaran::DIKEMBALIKAN)
+            <div role="status" class="rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm text-green-800">
+                <p class="font-semibold">Dana Virtual Account dikembalikan</p>
+                <p class="mt-0.5 text-xs leading-relaxed">Pembayaran {{ rupiah($vt->nominal) }} lewat Virtual Account {{ $vt->bank }} (order {{ $vt->order_id }}) sudah dikembalikan kepada Anda{{ $vt->tanggal_dikembalikan ? ' pada ' . tgl($vt->tanggal_dikembalikan) : '' }}. Bila ada pertanyaan, hubungi kami lewat WhatsApp.</p>
+            </div>
+        @else
+            <div role="status" class="rounded-xl border border-gold bg-ivory px-5 py-4">
+                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-burgundy">Pembayaran sedang ditinjau</p>
+                <p class="mt-1 text-sm text-charcoal/80">Pembayaran {{ rupiah($vt->nominal) }} lewat Virtual Account {{ $vt->bank }} (order {{ $vt->order_id }}) sudah kami terima dan sedang ditinjau tim kami. Anda tidak perlu membayar lagi. Hasilnya akan kami kabarkan; untuk pertanyaan, hubungi kami lewat <a href="{{ $p->waTanyaUrl() }}" target="_blank" rel="noopener" class="text-burgundy underline">WhatsApp</a>.</p>
+            </div>
+        @endif
+    @endforeach
 
     @if ($riwayatK->isNotEmpty() || $bisaKirim || $errors->has('konfirmasi'))
     <div id="konfirmasi-pembayaran" class="card overflow-hidden scroll-mt-28">
@@ -169,6 +195,10 @@
 
         @if ($bisaKirim)
         {{-- Instruksi Virtual Account statis (config/pembayaran.php); hanya informasi, di luar form konfirmasi. --}}
+        {{-- VA otomatis (gateway) hanya bila gateway aktif; VA statis, QRIS, dan form konfirmasi manual di bawah tidak berubah. --}}
+        @if ($vaTersedia)
+            <x-va-dinamis :p="$p" :va-aktif="$vaAktif" :kurang-dp="$kurangDp" :nominal-dp="$nominalDp" :sisa="$sisa" />
+        @endif
         <x-va-statis :p="$p" />
         <form id="formKonfirmasi" method="POST" action="{{ route('pemesanan.konfirmasi.store', $p) }}" enctype="multipart/form-data" class="p-6 space-y-4" novalidate>
             @csrf
@@ -557,6 +587,11 @@
     ubahKanal();
 })();
 </script>
+@endpush
+@endif
+@if ($adaGalatVa)
+@push('scripts')
+<script>document.getElementById('va-dinamis')?.scrollIntoView({ block: 'start' });</script>
 @endpush
 @endif
 @if ($galatReschedule)

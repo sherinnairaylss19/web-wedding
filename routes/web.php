@@ -11,6 +11,7 @@ use App\Http\Controllers\PengajuanRescheduleController;
 use App\Http\Controllers\PetaController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\TestimoniController;
+use App\Http\Controllers\VirtualAccountController;
 use App\Http\Controllers\PelangganAuthController;
 use App\Http\Controllers\PelangganPasswordController;
 use App\Http\Controllers\PelangganVerifikasiController;
@@ -51,6 +52,11 @@ Route::middleware('pelanggan')->group(function () {
     // alasan yang sama seperti rute status di atas; kepemilikan dicek di StoreKonfirmasiPembayaranRequest::authorize().
     Route::post('/cek-pesanan/{pemesanan}/konfirmasi-pembayaran', [KonfirmasiPembayaranController::class, 'store'])
         ->middleware('throttle:10,1')->name('pemesanan.konfirmasi.store');
+
+    // Terbitkan Virtual Account otomatis (gateway) untuk pesanan milik sendiri; kode mentah dengan alasan yang sama. Kepemilikan dicek di
+    // StoreVirtualAccountRequest::authorize(); aturan tagihan di VirtualAccountDinamisService::buat(). Nominal tidak datang dari browser.
+    Route::post('/cek-pesanan/{pemesanan}/virtual-account', [VirtualAccountController::class, 'store'])
+        ->middleware('throttle:10,1')->name('pemesanan.va.store');
 
     // Ajukan reschedule (permintaan pindah tanggal acara) untuk pesanan milik sendiri; kode mentah dengan alasan yang sama.
     // Kepemilikan dicek di StorePengajuanRescheduleRequest::authorize(). Tanggal acara baru berubah bila admin menyetujui.
@@ -142,6 +148,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('pemesanan/{pemesanan}/pembayaran/{pembayaran}', [Admin\PemesananController::class, 'ubahPembayaran'])->name('pemesanan.pembayaran.update');
         Route::delete('pemesanan/{pemesanan}/pembayaran/{pembayaran}', [Admin\PemesananController::class, 'hapusPembayaran'])->name('pemesanan.pembayaran.destroy');
         Route::get('pembayaran/{pembayaran}/bukti', [Admin\PemesananController::class, 'bukti'])->name('pembayaran.bukti');
+        // Transaksi VA otomatis (gateway): daftar dan tindak lanjut dana "Perlu Ditinjau" (terima manual, atau tandai dikembalikan).
+        Route::get('transaksi-pembayaran', [Admin\TransaksiPembayaranController::class, 'index'])->name('transaksi-pembayaran.index');
+        Route::post('transaksi-pembayaran/{transaksiPembayaran}/terima', [Admin\TransaksiPembayaranController::class, 'terima'])->middleware('throttle:30,1')->name('transaksi-pembayaran.terima');
+        Route::post('transaksi-pembayaran/{transaksiPembayaran}/dikembalikan', [Admin\TransaksiPembayaranController::class, 'dikembalikan'])->middleware('throttle:30,1')->name('transaksi-pembayaran.dikembalikan');
         // Verifikasi konfirmasi pembayaran dari pelanggan: terima (jadi catatan pembayaran) atau tolak (dengan alasan).
         Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/terima', [Admin\KonfirmasiPembayaranController::class, 'terima'])->name('pemesanan.konfirmasi.terima');
         Route::post('pemesanan/{pemesanan}/konfirmasi-pembayaran/{konfirmasi}/tolak', [Admin\KonfirmasiPembayaranController::class, 'tolak'])->name('pemesanan.konfirmasi.tolak');

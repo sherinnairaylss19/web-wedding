@@ -27,6 +27,9 @@ class VirtualAccountStatisTest extends TestCase
         parent::setUp();
         config([
             'ikes.fonnte_token' => null, 'ikes.dp_persen' => 50,
+            // VA otomatis dimatikan agar PEMBAYARAN_GATEWAY di .env lokal tidak memengaruhi tes VA statis
+            // (kartu VA otomatis memuat "data-salin-dinamis").
+            'pembayaran.gateway.driver' => 'off',
             'ikes.rekening' => ['bank' => null, 'nomor' => null, 'atas_nama' => null],
             'pembayaran.virtual_account' => [
                 'bca' => ['bank' => 'Bank Uji Satu', 'nomor' => '8077 1234 5678 90', 'atas_nama' => 'Ike Gallery Uji', 'catatan' => 'Isi nominal sesuai tagihan'],

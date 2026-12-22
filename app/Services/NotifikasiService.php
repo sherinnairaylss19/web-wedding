@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{DiskusiPesanan, KonfirmasiPembayaran, MilestonePesanan, NotifikasiPesanan, Pemesanan, PengajuanReschedule};
+use App\Models\{DiskusiPesanan, KonfirmasiPembayaran, MilestonePesanan, NotifikasiPesanan, Pemesanan, PengajuanReschedule, TransaksiPembayaran};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -282,6 +282,17 @@ class NotifikasiService
             $p, NotifikasiPesanan::JENIS_PEMBAYARAN, 'Pembayaran dicatat',
             'Pembayaran ' . rupiah($nominal) . " untuk pesanan {$p->kode} telah dicatat. Status pembayaran: {$p->status_pembayaran}."
                 . ($pesananDikonfirmasi ? ' Pesanan Anda otomatis dikonfirmasi.' : ''),
+            $this->urlPelanggan($p),
+        ));
+    }
+
+    /** Admin menandai dana VA otomatis (yang tadinya Perlu Ditinjau) sudah dikembalikan ke pelanggan -> pelanggan. Tanpa catatan internal admin. */
+    public function danaGatewayDikembalikan(Pemesanan $p, TransaksiPembayaran $t): ?NotifikasiPesanan
+    {
+        return $this->aman(fn () => $this->untukPelanggan(
+            $p, NotifikasiPesanan::JENIS_PEMBAYARAN, 'Dana pembayaran dikembalikan',
+            'Pembayaran ' . rupiah((int) $t->nominal) . " lewat Virtual Account untuk pesanan {$p->kode} sudah dikembalikan kepada Anda"
+                . ($t->tanggal_dikembalikan ? ' pada ' . tgl($t->tanggal_dikembalikan) : '') . '.',
             $this->urlPelanggan($p),
         ));
     }

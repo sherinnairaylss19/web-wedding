@@ -6,7 +6,6 @@
 @section('content')
 @php
     $field = fn ($n) => $errors->has($n) ? 'border-red-500' : '';
-    $maksLayanan = (int) config('ikes.pemesanan.maks_layanan');
     $maksPerTanggal = (int) config('ikes.pemesanan.maks_per_tanggal');
     // Konfigurasi peta dihitung di sini (bukan di dalam @json): kurung bersarang di direktif @json membuat Blade salah mengurai.
     // URL relatif agar tetap sama-origin walau APP_URL berbeda dari alamat yang dibuka di browser.
@@ -51,7 +50,7 @@
             @if ($softLockJam > 0)
                 <li>✦ Setelah pemesanan disimpan, slot tanggal dikunci sementara selama <strong class="text-gold font-semibold">{{ $softLockJam }} jam</strong>. Kirim bukti pembayaran DP sebelum batas waktu; bila terlewati tanpa pembayaran, pesanan dibatalkan otomatis dan slot dilepas.</li>
             @endif
-            <li>✦ Satu pemesanan maksimal <strong class="text-gold font-semibold">{{ $maksLayanan }} layanan berbeda</strong>; custom request ditulis pada masing-masing layanan.</li>
+            <li>✦ Satu pemesanan boleh berisi <strong class="text-gold font-semibold">beberapa layanan Catering</strong> dan maksimal <strong class="text-gold font-semibold">1 paket Wedding</strong>; custom request ditulis pada masing-masing layanan.</li>
             @if (config('ikes.pemesanan.satu_pemesanan_aktif'))
                 <li>✦ Satu akun hanya dapat memiliki <strong class="text-gold font-semibold">1 pemesanan aktif</strong> (Menunggu Konfirmasi atau Dikonfirmasi) pada satu waktu.</li>
             @endif
@@ -89,14 +88,14 @@
                 <button type="button" id="bukaKatalog" class="btn btn-sm btn-o" aria-haspopup="dialog" aria-controls="dlgKatalog">Lihat Semua Layanan &amp; Harga</button>
             </div>
             <div id="errLayanan" class="rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 mb-3" role="alert" @unless ($errors->has('items')) hidden @endunless>{{ $errors->first('items') }}</div>
-            <div id="rows" class="space-y-3" data-maks="{{ $maksLayanan }}" data-next="{{ $indeksBerikut }}">
+            <div id="rows" class="space-y-3" data-maks="{{ \App\Http\Requests\StorePemesananRequest::MAKS_BARIS }}" data-next="{{ $indeksBerikut }}">
                 @foreach ($awal as $i => $it)
                     @include('client._baris-layanan', ['i' => $i, 'it' => is_array($it) ? $it : [], 'layanan' => $layanan])
                 @endforeach
             </div>
             <template id="tplRow">@include('client._baris-layanan', ['i' => '__I__', 'it' => [], 'layanan' => $layanan])</template>
             <button type="button" id="addRow" class="mt-3 text-sm font-medium text-burgundy hover:text-gold-dark transition">＋ Tambah layanan lain</button>
-            <p class="text-[11px] text-charcoal/50 mt-2">Maksimal {{ $maksLayanan }} layanan berbeda dalam satu pemesanan. Hanya boleh 1 paket Wedding per pemesanan (jumlah 1). Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan. Benefit boleh diubah dan harga menyesuaikan otomatis menurut katalog; item di luar katalog perlu penawaran harga dari admin.</p>
+            <p class="text-[11px] text-charcoal/50 mt-2">Anda boleh memilih beberapa layanan Catering sekaligus. Hanya boleh 1 paket Wedding per pemesanan (jumlah 1). Layanan yang sama tidak bisa dipilih dua kali. Untuk Catering, isi jumlah porsi atau box. Tulis permintaan khusus pada kolom custom request di setiap layanan. Benefit boleh diubah dan harga menyesuaikan otomatis menurut katalog; item di luar katalog perlu penawaran harga dari admin.</p>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-5">

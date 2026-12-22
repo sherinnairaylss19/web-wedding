@@ -21,6 +21,12 @@ class Pembayaran extends Model
     public const KANAL_MANUAL = 'Transfer Manual';
     public const KANAL_QRIS = 'QRIS';
     public const KANAL = [self::KANAL_VA, self::KANAL_MANUAL, self::KANAL_QRIS];
+
+    /**
+     * Kanal untuk pembayaran yang masuk otomatis dari gateway (VA dinamis). SENGAJA tidak masuk daftar KANAL: daftar itu dipakai
+     * validasi form pelanggan dan admin, dan kanal ini hanya boleh dibuat oleh PembayaranGatewayService.
+     */
+    public const KANAL_VA_DINAMIS = 'VA Dinamis';
     
     /** withTrashed: pembayaran pesanan yang dihapus lunak tetap terbaca dan ikut laporan. */
     public function pemesanan() { return $this->belongsTo(Pemesanan::class)->withTrashed(); }

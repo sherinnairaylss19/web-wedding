@@ -73,8 +73,6 @@ return [
         // dijadwalkan tiap 5 menit). Pesanan yang sudah punya pembayaran, bukti yang menunggu/diterima, atau status Dikonfirmasi
         // (hard-lock) tidak pernah dilepas otomatis. Isi 0 untuk mematikan soft-lock. Atur lewat .env: IKES_SOFT_LOCK_JAM.
         'soft_lock_jam' => (int) env('IKES_SOFT_LOCK_JAM', 24),
-        // Maksimal layanan berbeda dalam satu pemesanan.
-        'maks_layanan' => (int) env('IKES_MAKS_LAYANAN', 2),
         // Jendela tanggal acara: paling cepat H-h_min, paling lambat H-h_maks dari hari ini (WIB). Di luarnya ditolak.
         'h_min' => (int) env('IKES_H_MIN', 5),
         'h_maks' => (int) env('IKES_H_MAKS', 90),

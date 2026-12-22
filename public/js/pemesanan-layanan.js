@@ -7,7 +7,7 @@
     const cfg = window.IKES_PEMESANAN;
     const rowsEl = document.getElementById('rows'), tpl = document.getElementById('tplRow'), addBtn = document.getElementById('addRow');
     const panel = document.getElementById('panel'), alertEl = document.getElementById('errLayanan'), form = rowsEl.closest('form');
-    const MAKS = parseInt(rowsEl.dataset.maks, 10) || 2;
+    const MAKS = parseInt(rowsEl.dataset.maks, 10) || 50;
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     let next = parseInt(rowsEl.dataset.next, 10) || 0;
 
@@ -37,6 +37,16 @@
             });
             q(r, '[data-info-wedding]').hidden = kategori(r) === 'Wedding' || !weddingDiBarisLain(r);
         });
+    }
+
+    // Masih ada layanan untuk baris baru? Tidak dihitung: yang sudah dipilih, Wedding lain, dan jatah baris yang masih kosong.
+    function bisaTambahBaris() {
+        const semua = baris();
+        if (!semua.length || semua.length >= MAKS) return false;
+        const terpakai = new Set(semua.map(idLayanan)), adaWedding = semua.some(r => kategori(r) === 'Wedding');
+        const sisa = Array.from(q(semua[0], '[data-layanan]').options)
+            .filter(o => o.value && !terpakai.has(o.value) && !(adaWedding && o.dataset.kategori === 'Wedding'));
+        return sisa.length > semua.filter(r => !idLayanan(r)).length;
     }
 
     // Sama dengan Layanan::bersihkanBenefit di server: rapikan spasi, buang yang kosong dan duplikat.
@@ -357,7 +367,7 @@
         });
         const n = baris().length;
         rowsEl.querySelectorAll('[data-hapus-baris]').forEach(b => b.classList.toggle('invisible', n <= 1));
-        addBtn.classList.toggle('hidden', n >= MAKS);
+        addBtn.classList.toggle('hidden', !bisaTambahBaris());
         jadwalkan(jeda);
     }
 
@@ -425,7 +435,7 @@
         }
     });
     addBtn.addEventListener('click', () => {
-        if (baris().length >= MAKS) return;
+        if (!bisaTambahBaris()) return;
         rowsEl.insertAdjacentHTML('beforeend', tpl.innerHTML.replaceAll('__I__', String(next++)));
         sync();
     });

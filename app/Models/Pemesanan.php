@@ -21,6 +21,20 @@ class Pemesanan extends Model
 
     public function getRouteKeyName(): string { return 'kode'; }
 
+    /**
+     * VA dinamis yang masih menunggu ikut ditutup saat total pesanan berubah (nominal VA tidak lagi sesuai) atau pesanan dibatalkan.
+     * Dipasang di model agar berlaku untuk SEMUA jalur (ubahRincian admin, pembatalan admin/pelanggan, pelepasan otomatis), bukan hanya satu
+     * controller. Tanpa VA aktif hanya satu query ringan dan gateway tidak disentuh; kegagalan gateway dilaporkan, tidak dilempar.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Pemesanan $p) {
+            if ($p->wasChanged('total_biaya') || ($p->wasChanged('status_pemesanan') && $p->status_pemesanan === 'Dibatalkan')) {
+                app(\App\Services\VirtualAccountDinamisService::class)->batalkanAktifPesanan($p);
+            }
+        });
+    }
+
     /** Pesan untuk klien selama harga belum final. */
     public const PESAN_MENUNGGU_HARGA = 'Pesanan ini menunggu penetapan harga dari admin karena ada item tambahan di luar katalog. Pembayaran DP dan konfirmasi pesanan dibuka setelah harga final ditetapkan.';
 
@@ -79,6 +93,8 @@ class Pemesanan extends Model
     public function pelanggan()  { return $this->belongsTo(Pelanggan::class); }
     /** Bukti transfer dari klien yang menunggu / sudah diverifikasi admin. */
     public function konfirmasiPembayaran() { return $this->hasMany(KonfirmasiPembayaran::class)->latest(); }
+    /** Tagihan Virtual Account dinamis dari gateway (terbaru dulu). Dibuat/dibatalkan oleh App\Services\VirtualAccountDinamisService. */
+    public function transaksiPembayaran() { return $this->hasMany(TransaksiPembayaran::class)->latest('id'); }
 
     /** Status pesanan yang masih berjalan (dipakai aturan 1 akun = 1 pemesanan aktif). */
     public const STATUS_AKTIF = ['Menunggu Konfirmasi', 'Dikonfirmasi'];
@@ -116,7 +132,10 @@ class Pemesanan extends Model
             ->whereNotNull('soft_lock_sampai')
             ->where('soft_lock_sampai', '<=', now())
             ->whereDoesntHave('pembayaran')
-            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK));
+            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK))
+            // VA dinamis yang masih menunggu dan belum kedaluwarsa melindungi pesanan: pelanggan mungkin sedang membayar. VA yang sudah
+            // kedaluwarsa atau dibatalkan tidak melindungi.
+            ->whereDoesntHave('transaksiPembayaran', fn ($w) => $w->aktif());
     }
 
     /**
@@ -131,7 +150,9 @@ class Pemesanan extends Model
             ->whereNotNull('soft_lock_sampai')
             ->where('soft_lock_sampai', '>', now())
             ->whereDoesntHave('pembayaran')
-            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK));
+            ->whereDoesntHave('konfirmasiPembayaran', fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK))
+            // Pesanan dengan VA dinamis aktif dihitung terkunci (lihat terkunciKeras() dan scopeSudahTerkunci()), bukan soft-lock.
+            ->whereDoesntHave('transaksiPembayaran', fn ($w) => $w->aktif());
     }
 
     /** Pesanan dengan hard-lock (lihat terkunciKeras()) sebagai filter query. Gabungkan dengan menempatiKuota() agar pesanan Dibatalkan tidak ikut. */
@@ -140,7 +161,8 @@ class Pemesanan extends Model
         return $q->where(fn ($w) => $w->where('status_pemesanan', '!=', 'Menunggu Konfirmasi')
             ->orWhere('status_pembayaran', '!=', 'Belum Bayar')
             ->orWhereHas('pembayaran')
-            ->orWhereHas('konfirmasiPembayaran', fn ($k) => $k->where('status', '!=', KonfirmasiPembayaran::DITOLAK)));
+            ->orWhereHas('konfirmasiPembayaran', fn ($k) => $k->where('status', '!=', KonfirmasiPembayaran::DITOLAK))
+            ->orWhereHas('transaksiPembayaran', fn ($t) => $t->aktif()));
     }
 
     /**
@@ -160,9 +182,25 @@ class Pemesanan extends Model
             return true;
         }
 
-        return array_key_exists('ada_bukti_aktif', $this->attributes)
+        $adaBukti = array_key_exists('ada_bukti_aktif', $this->attributes)
             ? (bool) $this->attributes['ada_bukti_aktif']
             : $this->konfirmasiPembayaran()->where('status', '!=', KonfirmasiPembayaran::DITOLAK)->exists();
+        if ($adaBukti) {
+            return true;
+        }
+
+        // VA dinamis yang masih menunggu dan belum kedaluwarsa juga mengunci: pelanggan bisa saja sedang membayar. Penanda ada_va_aktif dimuat
+        // daftar admin lewat withExists; di tempat lain dihitung dengan query.
+        return array_key_exists('ada_va_aktif', $this->attributes)
+            ? (bool) $this->attributes['ada_va_aktif']
+            : $this->transaksiPembayaran()->aktif()->exists();
+    }
+
+    /** Hard-lock yang satu-satunya penyebabnya VA dinamis aktif: belum ada pembayaran maupun bukti transfer yang menunggu/diterima. */
+    private function terkunciHanyaKarenaVa(): bool
+    {
+        return ! $this->pembayaran()->exists()
+            && ! $this->konfirmasiPembayaran()->where('status', '!=', KonfirmasiPembayaran::DITOLAK)->exists();
     }
 
     public const KUNCI_SOFT = 'soft-lock';
@@ -194,6 +232,7 @@ class Pemesanan extends Model
                 $this->status_pemesanan === 'Selesai' => 'Pesanan sudah selesai.',
                 $this->status_pemesanan === 'Dikonfirmasi' => 'Pesanan sudah dikonfirmasi.',
                 $this->status_pembayaran !== 'Belum Bayar' => 'Pembayaran sudah tercatat.',
+                $this->terkunciHanyaKarenaVa() => 'Ada Virtual Account aktif yang menunggu pembayaran.',
                 default => 'Ada pembayaran atau bukti pembayaran yang menunggu atau sudah diterima.',
             };
 

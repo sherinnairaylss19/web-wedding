@@ -8,7 +8,7 @@
     <x-tw />
 </head>
 @php
-    $menu = [['admin.dashboard', 'admin.dashboard', '📊', 'Dashboard'], ['admin.pemesanan.index', 'admin.pemesanan.*', '📋', 'Pemesanan'], ['admin.notifikasi.index', 'admin.notifikasi.*', '🔔', 'Notifikasi'], ['admin.kapasitas.index', 'admin.kapasitas.*', '🗓️', 'Kapasitas Tanggal'], ['admin.laporan', 'admin.laporan*', '💰', 'Laporan Keuangan'], ['admin.pengeluaran.index', 'admin.pengeluaran.*', '💸', 'Pengeluaran'],
+    $menu = [['admin.dashboard', 'admin.dashboard', '📊', 'Dashboard'], ['admin.pemesanan.index', 'admin.pemesanan.*', '📋', 'Pemesanan'], ['admin.transaksi-pembayaran.index', 'admin.transaksi-pembayaran.*', '🏦', 'Transaksi VA'], ['admin.notifikasi.index', 'admin.notifikasi.*', '🔔', 'Notifikasi'], ['admin.kapasitas.index', 'admin.kapasitas.*', '🗓️', 'Kapasitas Tanggal'], ['admin.laporan', 'admin.laporan*', '💰', 'Laporan Keuangan'], ['admin.pengeluaran.index', 'admin.pengeluaran.*', '💸', 'Pengeluaran'],
              ['admin.layanan.index', 'admin.layanan.*', '🛎️', 'Katalog Layanan'], ['admin.item-tambahan.index', 'admin.item-tambahan.*', '➕', 'Item Tambahan'], ['admin.galeri.index', 'admin.galeri.*', '🖼️', 'Galeri'], ['admin.klien.index', 'admin.klien.*', '👥', 'Data Klien'], ['admin.testimoni.index', 'admin.testimoni.*', '⭐', 'Testimoni']];
 @endphp
 <body class="antialiased">
@@ -20,7 +20,7 @@
         </a>
         <nav class="flex-1 p-4 space-y-1 text-sm overflow-y-auto">
             @foreach ($menu as [$r, $pat, $i, $t])
-                <a href="{{ route($r) }}" class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs($pat) ? 'bg-gold text-burgundy-dark font-semibold' : 'text-white/80 hover:bg-white/10' }}"><span>{{ $i }}</span>{{ $t }}@if ($r === 'admin.notifikasi.index')<x-notif-badge :n="$notifBelumDibaca ?? 0" class="ml-auto" />@endif</a>
+                <a href="{{ route($r) }}" class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs($pat) ? 'bg-gold text-burgundy-dark font-semibold' : 'text-white/80 hover:bg-white/10' }}"><span>{{ $i }}</span>{{ $t }}@if ($r === 'admin.notifikasi.index')<x-notif-badge :n="$notifBelumDibaca ?? 0" class="ml-auto" />@endif @if ($r === 'admin.transaksi-pembayaran.index' && ($jumlahVaDitinjau ?? 0) > 0)<span class="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white" aria-label="{{ $jumlahVaDitinjau }} transaksi VA perlu ditinjau">{{ $jumlahVaDitinjau > 99 ? '99+' : $jumlahVaDitinjau }}</span>@endif</a>
             @endforeach
         </nav>
         <div class="p-4 border-t border-white/10 text-sm space-y-1">

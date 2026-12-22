@@ -132,7 +132,7 @@ class FormPemesananUiTest extends TestCase
             ->assertSeeInOrder(['Aturan Pemesanan', 'Data Pemesan'])               // banner aturan tampil di atas form, bukan hanya di sidebar
             ->assertSee(tgl_long($awal))->assertSee(tgl_long($akhir))
             ->assertSee('H-5')->assertSee('H-90')->assertSee('WIB')
-            ->assertSee('3 pemesanan')->assertSee('2 layanan berbeda')->assertSee('1 pemesanan aktif')
+            ->assertSee('3 pemesanan')->assertSee('beberapa layanan Catering')->assertSee('1 pemesanan aktif')
             ->assertSee('Tanggal yang sudah penuh')->assertSee(tgl($this->hari(45)));
     }
 
@@ -170,22 +170,22 @@ class FormPemesananUiTest extends TestCase
             ->assertSee('Tidak hilang');
     }
 
-    public function test_lebih_dari_dua_layanan_berbeda_ditolak_dan_pesannya_tampil(): void
+    public function test_layanan_ganda_ditolak_dan_pesannya_tampil(): void
     {
         $a = $this->layanan('Paket A');
         $b = $this->layanan('Paket B', 'Catering', 50_000);
-        $c = $this->layanan('Paket C', 'Catering', 60_000);
         $data = $this->data($a, ['items' => [
             ['layanan_id' => $a->id, 'jumlah' => 1, 'custom_request' => 'Satu'],
             ['layanan_id' => $b->id, 'jumlah' => 50, 'custom_request' => 'Dua'],
-            ['layanan_id' => $c->id, 'jumlah' => 50, 'custom_request' => 'Tiga'],
+            ['layanan_id' => $b->id, 'jumlah' => 50, 'custom_request' => 'Tiga'],
         ]]);
 
+        // Tanpa assertSessionHasErrors() sebelum GET (menghabiskan flash error).
         $this->actingAs($this->pelanggan(), 'pelanggan')->from('/pemesanan')->post('/pemesanan', $data)
-            ->assertSessionHasErrors('items');
+            ->assertRedirect('/pemesanan');
         $this->assertDatabaseCount('pemesanan', 0);
 
-        $this->get('/pemesanan')->assertOk()->assertSee('Maksimal 2 layanan berbeda');
+        $this->get('/pemesanan')->assertOk()->assertSee('Layanan yang sama tidak boleh dipilih lebih dari satu kali.');
     }
 
     /* ---------- Form: peta dan fallback manual ---------- */

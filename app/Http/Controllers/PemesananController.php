@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\{KalkulasiPemesananRequest, StorePemesananRequest};
-use App\Models\{Klien, Layanan, Pemesanan};
-use App\Services\{AturanPemesananService, EmailAdminService, KalkulasiHargaService, KelayakanTestimoniService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, WhatsAppService};
+use App\Models\{Klien, Layanan, Pemesanan, TransaksiPembayaran};
+use App\Services\{AturanPemesananService, EmailAdminService, KalkulasiHargaService, KelayakanTestimoniService, MilestonePesananService, NotifikasiService, PelepasanKedaluwarsaService, PembatalanMandiriService, PengajuanRescheduleService, VirtualAccountDinamisService, WhatsAppService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -38,7 +38,7 @@ class PemesananController extends Controller
 
     public function store(StorePemesananRequest $request, AturanPemesananService $aturan, WhatsAppService $wa, MilestonePesananService $milestone, NotifikasiService $notifikasi, EmailAdminService $email, KalkulasiHargaService $kalkulasi)
     {
-        // Format, jendela tanggal H-30..H-90, dan maksimal 2 layanan berbeda sudah divalidasi di StorePemesananRequest.
+        // Format, jendela tanggal, layanan ganda, dan maksimal 1 paket Wedding sudah divalidasi di StorePemesananRequest.
         $d = $request->validated();
         $pelangganId = auth('pelanggan')->id();
 
@@ -187,7 +187,7 @@ class PemesananController extends Controller
      * lewat perbedaan 403/404. Halaman ini hanya MENAMPILKAN data; perubahan pesanan dikonsultasikan lewat WhatsApp.
      * Parameter berupa kode mentah (bukan route model binding) agar middleware login selalu berjalan lebih dulu.
      */
-    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan, MilestonePesananService $milestone, PembatalanMandiriService $pembatalan, PelepasanKedaluwarsaService $pelepasan)
+    public function status(Request $request, string $pemesanan, KelayakanTestimoniService $kelayakan, PengajuanRescheduleService $rescheduleService, AturanPemesananService $aturan, MilestonePesananService $milestone, PembatalanMandiriService $pembatalan, PelepasanKedaluwarsaService $pelepasan, VirtualAccountDinamisService $va)
     {
         $p = Pemesanan::with('klien', 'detail.layanan', 'pembayaran', 'reschedule', 'testimoni', 'pengembalian', 'konfirmasiPembayaran', 'pengajuanReschedule', 'diskusi')
             ->where('kode', strtoupper(trim($pemesanan)))->first();
@@ -215,6 +215,13 @@ class PemesananController extends Controller
             'hMinBatal' => $pembatalan->hMin(),
             // Checklist kesiapan acara (baca-saja). Dihitung setelah pengecekan kepemilikan di atas; pesanan lama tanpa tahapan dilengkapi di sini.
             'kesiapan' => $milestone->untukTampilan($p),
+            // Virtual Account otomatis: tombol hanya bila gateway aktif; VA aktif (Menunggu dan belum kedaluwarsa) ditampilkan beserta tenggatnya.
+            'vaTersedia' => $va->tersedia(),
+            'vaAktif' => $va->aktifUntuk($p),
+            // Dana VA yang sudah masuk tetapi belum diterima otomatis (Perlu Ditinjau) atau sudah dikembalikan: pemberitahuan baca-saja.
+            'vaDitinjau' => TransaksiPembayaran::where('pemesanan_id', $p->id)
+                ->whereIn('status', [TransaksiPembayaran::PERLU_DITINJAU, TransaksiPembayaran::DIKEMBALIKAN])
+                ->orderByDesc('id')->limit(5)->get(),
         ]);
     }
 

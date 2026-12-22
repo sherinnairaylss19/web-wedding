@@ -37,10 +37,7 @@ class KalkulasiPemesananRequest extends FormRequest
             $items = $this->input('items');
             if (! $v->errors()->has('items') && is_array($items)) {
                 $aturan = app(AturanPemesananService::class);
-                $ids = collect($items)->pluck('layanan_id')->filter()->unique();
-                if ($ids->count() > $aturan->maksLayanan()) {
-                    $v->errors()->add('items', 'Maksimal ' . $aturan->maksLayanan() . ' layanan berbeda dalam satu pemesanan.');
-                } elseif ($pesan = $aturan->pesanJikaWeddingGanda($ids)) {
+                if ($pesan = $aturan->pesanJikaWeddingGanda(collect($items)->pluck('layanan_id'))) {
                     $v->errors()->add('items', $pesan);
                 }
             }

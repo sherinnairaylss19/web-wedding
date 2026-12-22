@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
-- Aturan inti pemesanan: jendela tanggal H-5..H-90 (WIB), kuota 3 per tanggal, maksimal 2 layanan,
+- Aturan inti pemesanan: jendela tanggal H-5..H-90 (WIB), kuota 3 per tanggal, banyak Catering tanpa layanan ganda,
 - custom request per layanan, 1 akun = 1 pemesanan aktif, validasi nomor WhatsApp, relasi user pada testimoni.
  *
 - Pemesanan wajib login pelanggan. Tiap kiriman memakai akun baru kecuali test sengaja memakai akun yang sama,
@@ -181,19 +181,17 @@ class AturanPemesananTest extends TestCase
         $this->assertSame($this->hari(61), $p->fresh()->tanggal_acara->toDateString());
     }
 
-    /* ---------- Maksimal 2 layanan ---------- */
+    /* ---------- Banyak Catering, tanpa layanan ganda ---------- */
 
-    public function test_maksimal_dua_layanan_berbeda_per_pemesanan(): void
+    public function test_banyak_catering_diterima_dan_layanan_ganda_ditolak(): void
     {
         $a = $this->layanan('Paket A');
         $b = $this->layanan('Paket B', 'Catering', 50_000);
         $c = $this->layanan('Paket C', 'Catering', 60_000);
 
         $this->kirim($this->data([$this->baris($a), $this->baris($b, 50), $this->baris($c, 50)]))
-            ->assertSessionHasErrors('items');
-        $this->assertDatabaseCount('pemesanan', 0);
-
-        $this->kirim($this->data([$this->baris($a), $this->baris($b, 50)]))->assertSessionHasNoErrors();
+            ->assertSessionHasNoErrors();
+        $this->assertCount(3, Pemesanan::firstOrFail()->detail);
         // Layanan yang sama tidak boleh dipilih di dua baris.
         $this->kirim($this->data([$this->baris($b, 10), $this->baris($b, 20)]))->assertSessionHasErrors('items.0.layanan_id');
         $this->assertDatabaseCount('pemesanan', 1);

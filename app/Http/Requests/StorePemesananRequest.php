@@ -13,7 +13,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * Validasi form pemesanan publik. Aturan yang hanya bergantung pada input (format, jendela tanggal H-30..H-90,
- * maksimal 2 layanan berbeda, maksimal 1 paket Wedding) ada di sini. Aturan yang bergantung pada data (kuota per tanggal, 1 user = 1 pemesanan
+ * tidak boleh ada layanan ganda, maksimal 1 paket Wedding) ada di sini. Aturan yang bergantung pada data (kuota per tanggal, 1 user = 1 pemesanan
  * aktif) dicek di dalam transaksi penyimpanan, lihat AturanPemesananService.
  *
  * Catatan umum pemesanan (field "catatan") tidak lagi diterima: permintaan khusus ditulis per layanan lewat
@@ -21,6 +21,9 @@ use Illuminate\Validation\Validator;
  */
 class StorePemesananRequest extends FormRequest
 {
+    /** Pengaman ukuran kiriman, bukan aturan bisnis: jumlah layanan Catering dalam satu pemesanan tidak dibatasi. */
+    public const MAKS_BARIS = 50;
+
     public function authorize(): bool
     {
         return true;
@@ -80,8 +83,8 @@ class StorePemesananRequest extends FormRequest
         };
 
         return [
-            'items' => 'required|array|min:1|max:10',
-            'items.*.layanan_id' => ['required', 'distinct', Rule::exists('layanan', 'id')->where('aktif', true)],
+            'items' => 'required|array|min:1|max:' . self::MAKS_BARIS,
+            'items.*.layanan_id' => ['required', 'integer', 'distinct', Rule::exists('layanan', 'id')->where('aktif', true)],
             'items.*.jumlah' => 'required|integer|min:1|max:100000',
             'items.*.custom_request' => 'nullable|string|max:1000',
             'items.*.custom_benefits' => ['nullable', 'array', 'max:' . Layanan::MAKS_BENEFIT, $panjangPoin],
@@ -92,8 +95,9 @@ class StorePemesananRequest extends FormRequest
     {
         return [
             'items.required' => 'Pilih minimal satu layanan.',
-            'items.max' => 'Terlalu banyak baris layanan. Gabungkan baris yang sama.',
+            'items.max' => 'Terlalu banyak baris layanan (maksimal ' . self::MAKS_BARIS . ').',
             'items.*.layanan_id.required' => 'Silakan pilih layanan pada setiap baris, atau hapus baris yang kosong.',
+            'items.*.layanan_id.integer' => 'Layanan yang dipilih sudah tidak tersedia.',
             'items.*.layanan_id.exists' => 'Layanan yang dipilih sudah tidak tersedia.',
             'items.*.layanan_id.distinct' => 'Layanan yang sama tidak boleh dipilih lebih dari satu kali.',
             'items.*.jumlah.required' => 'Jumlah wajib diisi pada setiap layanan.',
@@ -157,10 +161,7 @@ class StorePemesananRequest extends FormRequest
 
             $items = $this->input('items');
             if (! $v->errors()->has('items') && is_array($items)) {
-                $ids = collect($items)->pluck('layanan_id')->filter()->unique();
-                if ($ids->count() > $aturan->maksLayanan()) {
-                    $v->errors()->add('items', 'Maksimal ' . $aturan->maksLayanan() . ' layanan berbeda dalam satu pemesanan.');
-                } elseif ($pesan = $aturan->pesanJikaWeddingGanda($ids)) {
+                if ($pesan = $aturan->pesanJikaWeddingGanda(collect($items)->pluck('layanan_id'))) {
                     $v->errors()->add('items', $pesan);
                 }
             }

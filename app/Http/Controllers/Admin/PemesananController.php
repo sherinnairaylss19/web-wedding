@@ -28,6 +28,8 @@ class PemesananController extends Controller
                 // Penanda hard-lock per baris (dibaca Pemesanan::terkunciKeras()/statusKunci() tanpa N+1): ada pembayaran, atau bukti transfer yang belum ditolak.
                 'pembayaran as ada_pembayaran',
                 'konfirmasiPembayaran as ada_bukti_aktif' => fn ($w) => $w->where('status', '!=', KonfirmasiPembayaran::DITOLAK),
+                // VA dinamis yang masih menunggu dan belum kedaluwarsa juga mengunci pesanan (Pemesanan::terkunciKeras()).
+                'transaksiPembayaran as ada_va_aktif' => fn ($w) => $w->aktif(),
             ])
             ->latest();
         if ($s = $request->query('status')) $q->where('status_pemesanan', $s);
@@ -194,6 +196,9 @@ class PemesananController extends Controller
     public function ubahPembayaran(Request $request, Pemesanan $pemesanan, Pembayaran $pembayaran)
     {
         abort_unless((int) $pembayaran->pemesanan_id === (int) $pemesanan->id, 404);
+        // Pembayaran yang masuk otomatis dari gateway (kanal "VA Dinamis") dijaga: kanal dan referensinya tidak boleh berubah diam-diam
+        // lewat form koreksi (kanal itu bukan pilihan form, jadi nilai yang terkirim pasti salah), dan metodenya selalu Transfer.
+        $dariGateway = $pembayaran->kanal === Pembayaran::KANAL_VA_DINAMIS;
         $d = $request->validate([
             'jenis_pembayaran' => ['required', Rule::in(['DP', 'Pelunasan'])],
             'metode_bayar' => ['required', Rule::in(['Tunai', 'Transfer'])],
@@ -206,6 +211,11 @@ class PemesananController extends Controller
             'referensi' => ['nullable', 'string', 'max:60', 'regex:/^[A-Za-z0-9 .\/_-]+$/'],
             'alasan_pembayaran' => 'required|string|max:255',
         ], $this->pesanBukti() + ['alasan_pembayaran.required' => 'Alasan koreksi pembayaran wajib diisi.']);
+
+        if ($dariGateway && $d['metode_bayar'] !== 'Transfer') {
+            return back()->withInput()->with('edit_id', $pembayaran->id)
+                ->withErrors(['metode_bayar' => 'Pembayaran Virtual Account otomatis selalu berupa Transfer; metodenya tidak dapat diubah.']);
+        }
 
         // Batas nominal = sisa tagihan jika pembayaran ini diabaikan.
         $maks = max(0, (int) $pemesanan->total_biaya - ($pemesanan->terbayar() - (int) $pembayaran->nominal));
@@ -229,13 +239,19 @@ class PemesananController extends Controller
             $bukti = null;
         }
 
-        DB::transaction(function () use ($request, $pemesanan, $pembayaran, $d, $bukti) {
+        // Kanal dan referensi: baris VA Dinamis tidak disentuh sama sekali; Tunai tidak punya keduanya (jaga konsistensi bila dikoreksi dari
+        // Transfer); untuk Transfer lain, hanya kolom yang dikirim yang berubah.
+        $kanalReferensi = $dariGateway
+            ? []
+            : ($d['metode_bayar'] === 'Tunai' ? ['kanal' => null, 'referensi' => null] : array_intersect_key($d, ['kanal' => 1, 'referensi' => 1]));
+
+        DB::transaction(function () use ($request, $pemesanan, $pembayaran, $d, $bukti, $kanalReferensi) {
             $lama = $this->potret($pembayaran);
             $pembayaran->update([
                 'jenis_pembayaran' => $d['jenis_pembayaran'], 'metode_bayar' => $d['metode_bayar'],
                 'nominal' => $d['nominal'], 'tanggal_bayar' => $d['tanggal_bayar'],
                 'catatan' => $d['catatan'] ?? null, 'bukti_transaksi' => $bukti,
-            ] + ($d['metode_bayar'] === 'Tunai' ? ['kanal' => null, 'referensi' => null] : array_intersect_key($d, ['kanal' => 1, 'referensi' => 1]))); // Tunai tidak punya kanal/referensi: jaga konsistensi bila dikoreksi dari Transfer; untuk Transfer, hanya kolom yang dikirim yang berubah
+            ] + $kanalReferensi);
             $pemesanan->refreshPembayaran();
             $this->catat($request, $pembayaran, RiwayatPembayaran::DIUBAH, $lama, $this->potret($pembayaran->refresh()), $d['alasan_pembayaran']);
         });
@@ -359,6 +375,9 @@ class PemesananController extends Controller
                 $in = $d['item'][$id] ?? null;
                 if (! $in) continue;
                 if (! empty($in['hapus'])) { $row->delete(); continue; }
+                if ($row->layanan?->kategori === 'Wedding' && (int) $in['jumlah'] !== 1) {
+                    throw ValidationException::withMessages(['rincian' => 'Jumlah paket Wedding wajib 1.']);
+                }
                 // Harga satuan diubah admin, atau dicentang "harga final" (nilainya boleh tetap) = penawaran sudah ditetapkan.
                 $rincian = $row->rincian_harga;
                 if ($rincian && ((int) $in['harga_satuan'] !== (int) $row->harga_satuan || ! empty($in['tetapkan']))) {
@@ -381,6 +400,19 @@ class PemesananController extends Controller
             if (! empty($baru['layanan_id'])) {
                 $layanan = Layanan::findOrFail($baru['layanan_id']);
                 $jumlah = (int) ($baru['jumlah'] ?? 1);
+                // Diperiksa setelah penghapusan di atas, sehingga mengganti paket (hapus + tambah) dalam satu kiriman tetap boleh.
+                $terpilih = $p->detail()->pluck('layanan_id');
+                if ($terpilih->contains($layanan->id)) {
+                    throw ValidationException::withMessages(['rincian' => 'Layanan ' . $layanan->nama . ' sudah ada di pesanan ini. Ubah jumlahnya pada baris yang ada.']);
+                }
+                if ($layanan->kategori === 'Wedding') {
+                    if ($pesan = $aturan->pesanJikaWeddingGanda($terpilih->push($layanan->id))) {
+                        throw ValidationException::withMessages(['rincian' => $pesan]);
+                    }
+                    if ($jumlah !== 1) {
+                        throw ValidationException::withMessages(['rincian' => 'Jumlah paket Wedding wajib 1.']);
+                    }
+                }
                 $harga = isset($baru['harga_satuan']) && $baru['harga_satuan'] !== '' ? (int) $baru['harga_satuan'] : (int) $layanan->harga;
                 $p->detail()->create(['layanan_id' => $layanan->id, 'jumlah' => $jumlah, 'harga_satuan' => $harga, 'subtotal' => $jumlah * $harga,
                     'rincian_harga' => app(\App\Services\KalkulasiHargaService::class)->rincianKatalog($layanan)]);
